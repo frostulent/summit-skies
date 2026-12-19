@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Summit Skies · 缙云航线</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="game-root">
+    <!-- WebGL Viewport -->
+    <div id="viewport"></div>
+
+    <!-- In-Flight HUD Layer -->
+    <div id="hud" class="hud hidden" aria-hidden="true">
+      <!-- Corner Wordmark -->
+      <div class="hud-wordmark">
+        <span class="wordmark-en">SUMMIT SKIES</span>
+        <span class="wordmark-sep">·</span>
+        <span class="wordmark-zh">缙云航线</span>
+        <span id="hud-mute-badge" class="mute-badge hidden">MUTED</span>
+      </div>
+
+      <!-- Top-Left: Altitude & Vertical Speed -->
+      <div class="hud-panel panel-alt">
+        <div class="panel-header">
+          <span class="panel-label">ALTITUDE</span>
+          <span class="panel-unit">MSL / AGL</span>
+        </div>
+        <div class="metric-row">
+          <span id="hud-alt" class="metric-value cyan">026</span>
+          <span class="metric-suffix">m</span>
+        </div>
+        <div class="sub-metrics">
+          <span class="sub-item">AGL <strong id="hud-agl">000m</strong></span>
+          <span class="sub-divider"></span>
+          <span class="sub-item vsi-readout">
+            <span id="hud-vsi-arrow" class="vsi-arrow">▸</span>
+            <strong id="hud-vsi">+0.0</strong>
+            <span class="mini-unit">m/s</span>
+          </span>
+        </div>
+      </div>
+
+      <!-- Top-Center: Scrolling Heading Compass Strip -->
+      <div class="hud-panel panel-compass">
+        <div class="compass-frame">
+          <div id="compass-tape" class="compass-tape"></div>
+          <div id="compass-target-bug" class="compass-target-bug" title="Bearing to next waypoint"></div>
+          <div class="compass-center-caret"></div>
+        </div>
+        <div class="compass-digital">
+          <span class="compass-label">HDG</span>
+          <span id="hud-hdg" class="compass-deg">000°</span>
+          <span id="hud-wind-chip" class="wind-chip hidden">WIND <strong id="hud-wind-val">0 kt</strong></span>
+        </div>
+      </div>
+
+      <!-- Top-Right: Airspeed & Throttle Bar -->
+      <div class="hud-panel panel-spd">
+        <div class="panel-header">
+          <span class="panel-label">AIRSPEED</span>
+          <span id="hud-brake-tag" class="brake-tag hidden">AIRBRAKE</span>
+        </div>
+        <div class="metric-row">
+          <span id="hud-spd" class="metric-value amber">000</span>
+          <span class="metric-suffix">km/h</span>
+        </div>
+        <div class="throttle-wrap">
+          <div class="throttle-meta">
+            <span>THR</span>
+            <strong id="hud-thr-pct">0%</strong>
+          </div>
+          <div class="throttle-track">
+            <div id="hud-thr-fill" class="throttle-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center-Top: Warnings & Final Approach Checklist -->
+      <div id="hud-alert-stack" class="hud-alert-stack">
+        <div id="hud-warning-banner" class="warning-banner hidden">
+          <span id="hud-warning-icon" class="warning-icon">▲</span>
+          <span id="hud-warning-text">STALL WARNING</span>
+        </div>
+        <div id="hud-approach-bar" class="approach-bar hidden">
+          <span class="approach-title">SUMMIT FINAL</span>
+          <span id="chk-spd" class="chk-pill">SPD &lt; 185</span>
+          <span id="chk-sink" class="chk-pill">SINK &lt; 7</span>
+          <span id="chk-align" class="chk-pill">ALIGN</span>
+        </div>
+      </div>
+
+      <!-- Center: Reticle, Pitch Reference & Floating Popups -->
+      <div id="hud-reticle" class="hud-reticle">
+        <div class="reticle-wing reticle-left"></div>
+        <div class="reticle-dot"></div>
+        <div class="reticle-wing reticle-right"></div>
+      </div>
+
+      <!-- Dynamic Next-Ring / Summit Waypoint Marker -->
+      <div id="hud-target-marker" class="target-marker hidden">
+        <div id="target-arrow" class="target-arrow"></div>
+        <div class="target-diamond"></div>
+        <div class="target-caption">
+          <span id="target-label">RING 01</span>
+          <span id="target-dist">450 m</span>
+        </div>
+      </div>
+
+      <!-- Floating Score / Event Toast -->
+      <div id="hud-toast-layer" class="toast-layer"></div>
+
+      <!-- Cockpit Instrument Coaming (visible in cockpit view) -->
+      <div id="cockpit-overlay" class="cockpit-overlay hidden">
+        <canvas id="cockpit-canvas" width="960" height="230"></canvas>
+      </div>
+
+      <!-- Bottom-Left: Score, Starlight & Course Progress Ribbon -->
+      <div class="hud-panel panel-score">
+        <div class="score-grid">
+          <div class="score-block">
+            <div class="panel-label">SCORE</div>
+            <div id="hud-score" class="metric-value amber small">00,000</div>
+          </div>
+          <div class="star-block">
+            <div class="panel-label">STARLIGHT</div>
+            <div class="star-count">
+              <span class="star-glyph">✦</span>
+              <span id="hud-stars">0</span>
+              <span class="star-max">/ <span id="hud-stars-max">32</span></span>
+            </div>
+          </div>
+        </div>
+        <div class="course-ribbon" aria-label="Course progress">
+          <span class="ribbon-end">VLY</span>
+          <div id="course-dots" class="ribbon-dots"></div>
+          <span class="ribbon-end summit">SMT</span>
+        </div>
+      </div>
+
+      <!-- Bottom-Right: Rings Counter & Countdown Timer -->
+      <div class="hud-panel panel-rings">
+        <div class="rings-row">
+          <div class="rings-block">
+            <div class="panel-label">RINGS</div>
+            <div class="rings-val">
+              <span id="hud-rings" class="metric-value cyan small">00</span>
+              <span class="rings-total">/12</span>
+            </div>
+          </div>
+          <div class="timer-block">
+            <div class="panel-label">TIME LEFT</div>
+            <div id="hud-timer" class="metric-value amber small">04:00</div>
+          </div>
+        </div>
+        <div id="hud-phase-line" class="phase-line">VALLEY STRIP · TAKEOFF READY</div>
+      </div>
+
+      <!-- Bottom-Center: Controls Hint -->
+      <div id="hud-controls-hint" class="controls-hint">
+        <span><kbd>W</kbd><kbd>S</kbd> Pitch</span>
+        <span><kbd>A</kbd><kbd>D</kbd> Roll</span>
+        <span><kbd>Shift</kbd> Throttle</span>
+        <span><kbd>Space</kbd> Brake</span>
+        <span>Mouse Steer</span>
+        <span><kbd>C</kbd> View</span>
+        <span><kbd>P</kbd> Pause</span>
+        <span><kbd>R</kbd> Reset</span>
+        <span><kbd>M</kbd> Mute</span>
+      </div>
+    </div>
+
+    <!-- Title Screen Overlay -->
+    <div id="title-screen" class="overlay-screen title-screen">
+      <div class="title-card">
+        <div class="title-eyebrow">DUSK ALPINE SORTIE · 4-MINUTE FLIGHT</div>
+        <h1 class="title-main">SUMMIT SKIES</h1>
+        <div class="title-zh">缙 云 航 线</div>
+        <p class="title-desc">
+          Launch from the valley airstrip, thread twelve glowing golden rings through a narrowing pine canyon,
+          gather starlight along the gorge, and touch down cleanly on the summit ridge before twilight fades.
+        </p>
+
+        <button id="btn-start" class="cta-btn primary" type="button">
+          <span class="cta-glow"></span>
+          <span class="cta-text">PRESS ENTER OR CLICK TO TAKE OFF</span>
+        </button>
+
+        <div class="controls-grid">
+          <div class="ctrl-item"><div class="ctrl-keys"><kbd>W</kbd> / <kbd>S</kbd></div><span>Pitch Nose Down / Up</span></div>
+          <div class="ctrl-item"><div class="ctrl-keys"><kbd>A</kbd> / <kbd>D</kbd></div><span>Bank &amp; Coordinated Turn</span></div>
+          <div class="ctrl-item"><div class="ctrl-keys"><kbd>Shift</kbd> / <kbd>Space</kbd></div><span>Throttle Up / Brake</span></div>
+          <div class="ctrl-item"><div class="ctrl-keys"><kbd>Mouse</kbd></div><span>Gentle Flight Steer</span></div>
+          <div class="ctrl-item"><div class="ctrl-keys"><kbd>C</kbd></div><span>Chase / Cockpit View</span></div>
+          <div class="ctrl-item"><div class="ctrl-keys"><kbd>P</kbd> · <kbd>R</kbd> · <kbd>M</kbd></div><span>Pause · Restart · Mute</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pause-screen" class="overlay-screen modal-screen hidden">
+      <div class="modal-card pause-card">
+        <div class="modal-kicker">FLIGHT PAUSED</div>
+        <h2 class="modal-title">HOLDING PATTERN</h2>
+        <div class="modal-actions">
+          <button id="btn-resume" class="cta-btn primary" type="button">RESUME FLIGHT (P)</button>
+          <button id="btn-pause-restart" class="cta-btn secondary" type="button">RESTART SORTIE (R)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Victory Overlay -->
+    <div id="victory-screen" class="overlay-screen modal-screen hidden">
+      <div class="report-card victory-card">
+        <div class="report-banner gold-banner">
+          <span class="banner-sub">SORTIE COMPLETE · 缙云航线</span>
+          <h2 class="banner-title">SUMMIT LANDING</h2>
+        </div>
+
+        <div class="report-body">
+          <div class="grade-showcase">
+            <div class="grade-label">FLIGHT GRADE</div>
+            <div id="vic-grade" class="grade-letter">S</div>
+            <div id="vic-landing-tag" class="landing-quality">BUTTER TOUCHDOWN</div>
+          </div>
+
+          <div class="report-stats">
+            <div class="stat-tile">
+              <span class="stat-k">FLIGHT TIME</span>
+              <span id="vic-time" class="stat-v cyan">01:58</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-k">RINGS CLEARED</span>
+              <span id="vic-rings" class="stat-v amber">12 / 12</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-k">STARLIGHT</span>
+              <span id="vic-stars" class="stat-v cyan">24 / 32</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-k">TOUCHDOWN</span>
+              <span id="vic-touchdown" class="stat-v">138 km/h · -2.4 m/s</span>
+            </div>
+            <div class="stat-tile stat-wide">
+              <span class="stat-k">TOTAL SCORE</span>
+              <span id="vic-score" class="stat-v score-big amber">11,450</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="report-footer">
+          <button id="btn-fly-again" class="cta-btn gold" type="button">FLY AGAIN (ENTER / R)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Defeat Overlay -->
+    <div id="defeat-screen" class="overlay-screen modal-screen hidden">
+      <div class="report-card defeat-card">
+        <div class="report-banner red-banner">
+          <span class="banner-sub">SORTIE TERMINATED</span>
+          <h2 id="def-cause" class="banner-title">TERRAIN STRIKE</h2>
+        </div>
+
+        <div class="defeat-body">
+          <p id="def-detail" class="defeat-detail">
+            Aircraft impacted the canyon slope before reaching the summit strip.
+          </p>
+          <div class="report-stats compact">
+            <div class="stat-tile">
+              <span class="stat-k">RINGS CLEARED</span>
+              <span id="def-rings" class="stat-v cyan">0 / 12</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-k">STARLIGHT</span>
+              <span id="def-stars" class="stat-v amber">0</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-k">TIME FLOWN</span>
+              <span id="def-time" class="stat-v">00:00</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-k">SCORE</span>
+              <span id="def-score" class="stat-v amber">0</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="report-footer">
+          <button id="btn-retry" class="cta-btn danger" type="button">RETRY SORTIE (ENTER / R)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Classic script load order: zero ES modules, zero external requests -->
+  <script src="vendor/three.min.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/terrain.js"></script>
+  <script src="src/aircraft.js"></script>
+  <script src="src/physics.js"></script>
+  <script src="src/rings.js"></script>
+  <script src="src/hud.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
