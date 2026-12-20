@@ -3,382 +3,272 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Summit Skies · 缙云航线</title>
+  <title>Summit Skies 缙云航线 — 3 Legs · 12 Rings · 12 Feats · 9 Refits · 3 Weather Fronts · 3 Rival Tiers · 3 Liveries</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div id="game-root">
-    <!-- WebGL Viewport -->
-    <div id="viewport"></div>
+<div id="game-root">
+  <div id="viewport"></div>
+  <canvas id="cockpit-rain-canvas" class="cockpit-rain-canvas hidden"></canvas>
 
-    <!-- Storm Canopy Raindrop Glass Overlay (Cockpit View in Storm Gorge) -->
-    <canvas id="cockpit-rain-canvas" class="cockpit-rain-canvas hidden"></canvas>
+  <!-- In-Flight HUD Layer -->
+  <div id="hud" class="hud hidden" aria-hidden="true">
+    <div class="hud-wordmark">
+      <span class="wordmark-en">SUMMIT SKIES</span><span class="wordmark-sep">·</span><span class="wordmark-zh">缙云航线</span>
+      <span id="hud-livery-chip" class="livery-hud-chip"><i id="hud-livery-dot" class="livery-dot"></i><span id="hud-livery-name">SCARLET CREST</span></span>
+      <span id="hud-mute-badge" class="mute-badge hidden">MUTED</span>
+    </div>
 
-    <!-- In-Flight HUD Layer -->
-    <div id="hud" class="hud hidden" aria-hidden="true">
-      <!-- Corner Wordmark -->
-      <div class="hud-wordmark">
-        <span class="wordmark-en">SUMMIT SKIES</span>
-        <span class="wordmark-sep">·</span>
-        <span class="wordmark-zh">缙云航线</span>
-        <span id="hud-mute-badge" class="mute-badge hidden">MUTED</span>
+    <div class="hud-panel panel-alt">
+      <div class="panel-header"><span class="panel-label">ALTITUDE</span><span class="panel-unit">MSL / AGL</span></div>
+      <div class="metric-row"><span id="hud-alt" class="metric-value cyan">026</span><span class="metric-suffix">m</span></div>
+      <div class="sub-metrics">
+        <span class="sub-item">AGL <strong id="hud-agl">000m</strong></span><span class="sub-divider"></span>
+        <span class="sub-item vsi-readout"><span id="hud-vsi-arrow" class="vsi-arrow">▸</span><strong id="hud-vsi">+0.0</strong><span class="mini-unit">m/s</span></span>
       </div>
-
-      <!-- Top-Left: Altitude, Vertical Speed & Flight Event Pills -->
-      <div class="hud-panel panel-alt">
-        <div class="panel-header">
-          <span class="panel-label">ALTITUDE</span>
-          <span class="panel-unit">MSL / AGL</span>
-        </div>
-        <div class="metric-row">
-          <span id="hud-alt" class="metric-value cyan">026</span>
-          <span class="metric-suffix">m</span>
-        </div>
-        <div class="sub-metrics">
-          <span class="sub-item">AGL <strong id="hud-agl">000m</strong></span>
-          <span class="sub-divider"></span>
-          <span class="sub-item vsi-readout">
-            <span id="hud-vsi-arrow" class="vsi-arrow">▸</span>
-            <strong id="hud-vsi">+0.0</strong>
-            <span class="mini-unit">m/s</span>
-          </span>
-        </div>
-        <div class="flight-status-pills">
-          <span id="hud-thermal-pill" class="status-pill thermal hidden">▲ THERMAL LIFT</span>
-          <span id="hud-skim-pill" class="status-pill skim hidden">⚡ CANYON SKIM</span>
-          <span id="hud-nearmiss-pill" class="status-pill nearmiss hidden">✦ NEAR MISS</span>
-        </div>
-      </div>
-
-      <!-- Mid-Left: Tactical Course Minimap, Elevation Profile & Ghost Rival Split -->
-      <div id="hud-minimap-panel" class="hud-panel panel-minimap">
-        <div class="panel-header">
-          <span class="panel-label">COURSE PROFILE</span>
-          <span id="hud-rival-chip" class="rival-chip ahead">RIVAL -0.0s</span>
-        </div>
-        <canvas id="minimap-canvas" width="184" height="72"></canvas>
-      </div>
-
-      <!-- Top-Center: Scrolling Heading Compass & Live Wind Readout -->
-      <div class="hud-panel panel-compass">
-        <div class="compass-frame">
-          <div id="compass-tape" class="compass-tape"></div>
-          <div id="compass-target-bug" class="compass-target-bug" title="Bearing to next waypoint"></div>
-          <div class="compass-center-caret"></div>
-        </div>
-        <div class="compass-digital">
-          <span class="compass-label">HDG</span>
-          <span id="hud-hdg" class="compass-deg">000°</span>
-          <span id="hud-wind-chip" class="wind-chip">
-            WIND <strong id="hud-wind-val">270° → 5 kt</strong>
-          </span>
-        </div>
-      </div>
-
-      <!-- Named Sortie Leg Objective Banner -->
-      <div id="hud-leg-banner" class="leg-banner">
-        <span id="hud-leg-code" class="leg-code">LEG 1</span>
-        <span id="hud-leg-name" class="leg-name">VALLEY RUN</span>
-        <span class="leg-sep">·</span>
-        <span id="hud-leg-obj" class="leg-obj">Thread Rings 01–04 down the sunlit river canyon</span>
-      </div>
-
-      <!-- Top-Right: Airspeed, Throttle, Fuel & Systems Strip -->
-      <div class="hud-panel panel-spd">
-        <div class="panel-header">
-          <span class="panel-label">AIRSPEED</span>
-          <span id="hud-brake-tag" class="brake-tag hidden">AIRBRAKE</span>
-        </div>
-        <div class="metric-row">
-          <span id="hud-spd" class="metric-value amber">000</span>
-          <span class="metric-suffix">km/h</span>
-        </div>
-        <div class="throttle-wrap">
-          <div class="throttle-meta">
-            <span>THR</span>
-            <strong id="hud-thr-pct">0%</strong>
-          </div>
-          <div class="throttle-track">
-            <div id="hud-thr-fill" class="throttle-fill"></div>
-          </div>
-        </div>
-        <div class="fuel-wrap">
-          <div class="throttle-meta">
-            <span id="hud-fuel-label">FUEL</span>
-            <strong id="hud-fuel-pct" class="fuel-val">100%</strong>
-          </div>
-          <div class="throttle-track fuel-track">
-            <div id="hud-fuel-fill" class="fuel-fill"></div>
-          </div>
-        </div>
-        <div class="sys-pills">
-          <span id="hud-smoke-pill" class="sys-pill smoke-on">SMOKE · CRIMSON</span>
-          <span id="hud-flaps-pill" class="sys-pill flaps hidden">FLAPS</span>
-        </div>
-      </div>
-
-      <!-- Center-Top: Warnings & PAPI Final Approach Checklist -->
-      <div id="hud-alert-stack" class="hud-alert-stack">
-        <div id="hud-warning-banner" class="warning-banner hidden">
-          <span id="hud-warning-icon" class="warning-icon">▲</span>
-          <span id="hud-warning-text">STALL WARNING</span>
-        </div>
-        <div id="hud-approach-bar" class="approach-bar hidden">
-          <span class="approach-title">SUMMIT FINAL</span>
-          <span id="hud-papi-strip" class="papi-strip" title="4-Light PAPI Glide-Slope">
-            <i class="papi-bulb white"></i>
-            <i class="papi-bulb white"></i>
-            <i class="papi-bulb red"></i>
-            <i class="papi-bulb red"></i>
-            <span id="hud-papi-gs" class="papi-gs">4.8°</span>
-          </span>
-          <span id="chk-spd" class="chk-pill">SPD &lt; 185</span>
-          <span id="chk-sink" class="chk-pill">SINK &lt; 7</span>
-          <span id="chk-align" class="chk-pill">ALIGN</span>
-        </div>
-      </div>
-
-      <!-- Center: Reticle -->
-      <div id="hud-reticle" class="hud-reticle">
-        <div class="reticle-wing reticle-left"></div>
-        <div class="reticle-dot"></div>
-        <div class="reticle-wing reticle-right"></div>
-      </div>
-
-      <!-- Dynamic Next-Ring / Summit Waypoint Marker -->
-      <div id="hud-target-marker" class="target-marker hidden">
-        <div id="target-arrow" class="target-arrow"></div>
-        <div class="target-diamond"></div>
-        <div class="target-caption">
-          <span id="target-label">RING 01</span>
-          <span id="target-dist">450 m</span>
-        </div>
-      </div>
-
-      <!-- Floating Score / Event Callout Layer -->
-      <div id="hud-toast-layer" class="toast-layer"></div>
-
-      <!-- Cockpit Instrument Coaming (visible in cockpit view) -->
-      <div id="cockpit-overlay" class="cockpit-overlay hidden">
-        <canvas id="cockpit-canvas" width="960" height="236"></canvas>
-      </div>
-
-      <!-- Bottom-Left: Score, Perfect Combo Badge, Starlight & Course Ribbon -->
-      <div class="hud-panel panel-score">
-        <div id="hud-combo-badge" class="combo-badge hidden">
-          <span class="combo-tag">PERFECT STREAK</span>
-          <span id="hud-combo-mult" class="combo-mult">×2</span>
-        </div>
-        <div class="score-grid">
-          <div class="score-block">
-            <div class="panel-label">SCORE</div>
-            <div id="hud-score" class="metric-value amber small">00,000</div>
-          </div>
-          <div class="star-block">
-            <div class="panel-label">STARLIGHT</div>
-            <div class="star-count">
-              <span class="star-glyph">✦</span>
-              <span id="hud-stars">0</span>
-              <span class="star-max">/ <span id="hud-stars-max">32</span></span>
-            </div>
-          </div>
-        </div>
-        <div class="course-ribbon" aria-label="Course progress">
-          <span class="ribbon-end">VLY</span>
-          <div id="course-dots" class="ribbon-dots"></div>
-          <span class="ribbon-end summit">SMT</span>
-        </div>
-      </div>
-
-      <!-- Bottom-Right: Rings Counter & Countdown Timer -->
-      <div class="hud-panel panel-rings">
-        <div class="rings-row">
-          <div class="rings-block">
-            <div class="panel-label">RINGS</div>
-            <div class="rings-val">
-              <span id="hud-rings" class="metric-value cyan small">00</span>
-              <span class="rings-total">/12</span>
-            </div>
-          </div>
-          <div class="timer-block">
-            <div class="panel-label">TIME LEFT</div>
-            <div id="hud-timer" class="metric-value amber small">04:00</div>
-          </div>
-        </div>
-        <div id="hud-phase-line" class="phase-line">VALLEY STRIP · TAKEOFF READY</div>
-      </div>
-
-      <!-- Bottom-Center: Controls Hint -->
-      <div id="hud-controls-hint" class="controls-hint">
-        <span><kbd>W</kbd><kbd>S</kbd> Pitch</span>
-        <span><kbd>A</kbd><kbd>D</kbd> Roll</span>
-        <span><kbd>Shift</kbd> Thr</span>
-        <span><kbd>Space</kbd> Brake</span>
-        <span><kbd>X</kbd> Smoke</span>
-        <span><kbd>C</kbd> View</span>
-        <span><kbd>P</kbd> Pause</span>
-        <span><kbd>R</kbd> Reset</span>
-        <span><kbd>M</kbd> Mute</span>
+      <div class="flight-status-pills">
+        <span id="hud-thermal-pill" class="status-pill thermal hidden">▲ THERMAL LIFT</span>
+        <span id="hud-skim-pill" class="status-pill skim hidden">⚡ CANYON SKIM</span>
+        <span id="hud-nearmiss-pill" class="status-pill nearmiss hidden">✦ NEAR MISS</span>
       </div>
     </div>
 
-    <!-- Title Screen Overlay -->
-    <div id="title-screen" class="overlay-screen title-screen">
-      <div class="title-card">
-        <div class="title-eyebrow">DUSK ALPINE AIR RACE · 3 LEGS · ACE GHOST RIVAL</div>
+    <div id="hud-minimap-panel" class="hud-panel panel-minimap">
+      <div class="panel-header"><span class="panel-label">COURSE PROFILE</span><span id="hud-rival-chip" class="rival-chip ahead">ACE -0.0s</span></div>
+      <canvas id="minimap-canvas" width="184" height="72"></canvas>
+    </div>
+
+    <div class="hud-panel panel-compass">
+      <div class="compass-frame">
+        <div id="compass-tape" class="compass-tape"></div>
+        <div id="compass-target-bug" class="compass-target-bug" title="Bearing to next waypoint"></div>
+        <div class="compass-center-caret"></div>
+      </div>
+      <div class="compass-digital">
+        <span class="compass-label">HDG</span><span id="hud-hdg" class="compass-deg">000°</span>
+        <span id="hud-wind-chip" class="wind-chip">WIND <strong id="hud-wind-val">270° → 5 kt</strong></span>
+      </div>
+    </div>
+
+    <div id="hud-leg-banner" class="leg-banner">
+      <span id="hud-leg-code" class="leg-code">LEG 1</span><span id="hud-leg-name" class="leg-name">VALLEY RUN</span>
+      <span id="hud-leg-front" class="leg-front-pill front-valley">☀ VALLEY BREEZE · → 6 kt</span>
+      <span id="hud-leg-tier" class="leg-tier-pill">ACE ×1.15</span><span class="leg-sep">·</span>
+      <span id="hud-leg-obj" class="leg-obj">Thread Rings 01–04 down the sunlit river canyon</span>
+    </div>
+
+    <div class="hud-panel panel-spd">
+      <div class="panel-header"><span class="panel-label">AIRSPEED</span><span id="hud-brake-tag" class="brake-tag hidden">AIRBRAKE</span></div>
+      <div class="metric-row"><span id="hud-spd" class="metric-value amber">000</span><span class="metric-suffix">km/h</span></div>
+      <div class="throttle-wrap">
+        <div class="throttle-meta"><span>THR</span><strong id="hud-thr-pct">0%</strong></div>
+        <div class="throttle-track"><div id="hud-thr-fill" class="throttle-fill"></div></div>
+      </div>
+      <div class="fuel-wrap">
+        <div class="throttle-meta"><span id="hud-fuel-label">FUEL</span><strong id="hud-fuel-pct" class="fuel-val">100%</strong></div>
+        <div class="throttle-track fuel-track"><div id="hud-fuel-fill" class="fuel-fill"></div></div>
+      </div>
+      <div class="sys-pills">
+        <span id="hud-smoke-pill" class="sys-pill smoke-on">SMOKE · CRIMSON</span>
+        <span id="hud-flaps-pill" class="sys-pill flaps hidden">FLAPS</span>
+      </div>
+    </div>
+
+    <div id="hud-refit-panel" class="hud-panel panel-refit">
+      <div class="panel-header"><span class="panel-label">⚙ AIRFRAME REFITS</span><span id="hud-refit-count" class="panel-unit">1/3</span></div>
+      <div id="hud-refit-list" class="hud-refit-list"></div>
+    </div>
+
+    <div id="hud-alert-stack" class="hud-alert-stack">
+      <div id="hud-warning-banner" class="warning-banner hidden"><span id="hud-warning-icon" class="warning-icon">▲</span><span id="hud-warning-text">STALL WARNING</span></div>
+      <div id="hud-refit-picker" class="refit-picker hidden">
+        <div class="refit-picker-head"><span id="hud-refit-picker-title" class="refit-picker-title">⚙ LEG 2 REFIT · CHOOSE 1 OF 3</span><span class="refit-picker-hint">KEYS <kbd>7</kbd> <kbd>8</kbd> <kbd>9</kbd> OR CLICK</span></div>
+        <div id="hud-refit-choices" class="refit-picker-grid"></div>
+      </div>
+      <div id="hud-approach-bar" class="approach-bar hidden">
+        <span class="approach-title">SUMMIT FINAL</span>
+        <span id="hud-papi-strip" class="papi-strip" title="4-Light PAPI Glide-Slope"><i class="papi-bulb white"></i><i class="papi-bulb white"></i><i class="papi-bulb red"></i><i class="papi-bulb red"></i><span id="hud-papi-gs" class="papi-gs">4.8°</span></span>
+        <span id="chk-spd" class="chk-pill">SPD &lt; 185</span><span id="chk-sink" class="chk-pill">SINK &lt; 7</span><span id="chk-align" class="chk-pill">ALIGN</span>
+      </div>
+    </div>
+
+    <div id="hud-reticle" class="hud-reticle"><div class="reticle-wing reticle-left"></div><div class="reticle-dot"></div><div class="reticle-wing reticle-right"></div></div>
+
+    <div id="hud-target-marker" class="target-marker hidden">
+      <div id="target-arrow" class="target-arrow"></div><div class="target-diamond"></div>
+      <div class="target-caption"><span id="target-label">RING 01</span><span id="target-dist">450 m</span></div>
+    </div>
+
+    <div id="hud-rival-marker" class="rival-marker hidden">
+      <div class="rival-bracket"><span class="rb-corner rb-tl"></span><span class="rb-corner rb-tr"></span><span class="rb-corner rb-bl"></span><span class="rb-corner rb-br"></span><span class="rival-core-dot"></span></div>
+      <div id="rival-caption" class="rival-caption"><span id="rival-callsign">KESTREL-02 · ACE</span><span id="rival-telemetry">-1.4s · 140m</span></div>
+    </div>
+
+    <div id="hud-toast-layer" class="toast-layer"></div>
+    <div id="cockpit-overlay" class="cockpit-overlay hidden"><canvas id="cockpit-canvas" width="960" height="236"></canvas></div>
+
+    <div class="hud-panel panel-score">
+      <div class="score-floating-badges">
+        <div id="hud-combo-badge" class="combo-badge hidden"><span class="combo-tag">PERFECT</span><span id="hud-combo-mult" class="combo-mult">×2</span></div>
+        <div id="hud-feats-badge" class="feats-hud-badge"><span class="feats-hud-icon">♛</span><span class="feats-hud-tag">FEATS</span><strong id="hud-feats-count" class="feats-hud-val">00/12</strong></div>
+      </div>
+      <div class="score-grid">
+        <div class="score-block"><div class="panel-label">SCORE</div><div id="hud-score" class="metric-value amber small">00,000</div></div>
+        <div class="star-block"><div class="panel-label">STARLIGHT</div><div class="star-count"><span class="star-glyph">✦</span><span id="hud-stars">0</span><span class="star-max">/ <span id="hud-stars-max">32</span></span></div></div>
+      </div>
+      <div class="course-ribbon" aria-label="Course progress"><span class="ribbon-end">VLY</span><div id="course-dots" class="ribbon-dots"></div><span class="ribbon-end summit">SMT</span></div>
+    </div>
+
+    <div class="hud-panel panel-rings">
+      <div class="rings-row">
+        <div class="rings-block"><div class="panel-label">RINGS</div><div class="rings-val"><span id="hud-rings" class="metric-value cyan small">00</span><span class="rings-total">/12</span></div></div>
+        <div class="timer-block"><div class="panel-label">TIME LEFT</div><div id="hud-timer" class="metric-value amber small">04:00</div></div>
+      </div>
+      <div id="hud-phase-line" class="phase-line">VALLEY STRIP · TAKEOFF READY</div>
+    </div>
+
+    <div id="hud-controls-hint" class="controls-hint">
+      <span><kbd>W</kbd><kbd>S</kbd> Pitch</span><span><kbd>A</kbd><kbd>D</kbd> Roll</span><span><kbd>Shift</kbd> Thr</span><span><kbd>Space</kbd> Brake</span>
+      <span><kbd>7</kbd><kbd>8</kbd><kbd>9</kbd> Refit</span><span><kbd>X</kbd> Smoke</span><span><kbd>C</kbd> View</span><span><kbd>P</kbd> Pause</span><span><kbd>R</kbd> Reset</span><span><kbd>M</kbd> Mute</span>
+    </div>
+  </div>
+
+  <!-- Title Screen Overlay (Populated from SS.MANIFEST) -->
+  <div id="title-screen" class="overlay-screen title-screen">
+    <div class="title-card">
+      <div class="title-head-row">
+        <div id="title-eyebrow" class="title-eyebrow">DUSK ALPINE AIR RACE · 缙 云 航 线</div>
         <h1 class="title-main">SUMMIT SKIES</h1>
-        <div class="title-zh">缙 云 航 线</div>
-        <p class="title-desc">
-          Launch from the valley airstrip, race holographic ace <strong>KESTREL-02</strong> through twelve molten-gold rings,
-          ride rising thermal columns, skim waterfalls and pine ridges, gather starlight for fuel, and touch down cleanly
-          on the PAPI-guided Summit Strip before twilight fades.
-        </p>
-
-        <div class="leg-cards">
-          <div class="leg-card">
-            <span class="leg-card-tag">LEG 1 · RINGS 01–04</span>
-            <strong>VALLEY RUN</strong>
-            <span>Sunlit river, Jinyun Hamlet, balloons &amp; falls</span>
-          </div>
-          <div class="leg-card storm-card">
-            <span class="leg-card-tag">LEG 2 · RINGS 05–08</span>
-            <strong>STORM GORGE</strong>
-            <span>Rain squalls, lightning &amp; shifting crosswinds</span>
-          </div>
-          <div class="leg-card summit-card">
-            <span class="leg-card-tag">LEG 3 · RINGS 09–12</span>
-            <strong>SUMMIT APPROACH</strong>
-            <span>Above the clouds · PAPI glide-slope landing</span>
-          </div>
+        <div id="title-depth-strip" class="depth-strip"></div>
+      </div>
+      <p class="title-desc">
+        Race holographic rival <strong>KESTREL</strong> across 3 legs &amp; 3 weather fronts, install <strong>9 airframe refits</strong>,
+        thread 12 golden rings, unlock <strong>12 flight feats</strong>, and fly a PAPI summit landing.
+      </p>
+      <div class="leg-section">
+        <div class="selector-head"><span class="selector-label">SORTIE LEGS &amp; WEATHER FRONTS · CLICK OR PRESS TO LAUNCH</span><span class="selector-keys"><kbd>4</kbd> <kbd>5</kbd> <kbd>6</kbd> Leg Select</span></div>
+        <div id="title-leg-cards" class="leg-cards"></div>
+      </div>
+      <div class="loadout-row">
+        <div class="selector-box">
+          <div class="selector-head"><span class="selector-label">GHOST RIVAL TIER &amp; RECORDS</span><span class="selector-keys"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span></div>
+          <div id="tier-selector" class="tier-pills"></div>
         </div>
-
-        <button id="btn-start" class="cta-btn primary" type="button">
-          <span class="cta-glow"></span>
-          <span class="cta-text">PRESS ENTER OR CLICK TO TAKE OFF</span>
-        </button>
-
-        <div class="controls-grid">
-          <div class="ctrl-item"><div class="ctrl-keys"><kbd>W</kbd> / <kbd>S</kbd></div><span>Pitch Nose Down / Up</span></div>
-          <div class="ctrl-item"><div class="ctrl-keys"><kbd>A</kbd> / <kbd>D</kbd></div><span>Bank &amp; Coordinated Turn</span></div>
-          <div class="ctrl-item"><div class="ctrl-keys"><kbd>Shift</kbd> / <kbd>Space</kbd></div><span>Throttle / Brake &amp; Flaps</span></div>
-          <div class="ctrl-item"><div class="ctrl-keys"><kbd>X</kbd> / <kbd>Mouse</kbd></div><span>Airshow Smoke · Gentle Steer</span></div>
-          <div class="ctrl-item"><div class="ctrl-keys"><kbd>C</kbd></div><span>Chase / Riveted Cockpit</span></div>
-          <div class="ctrl-item"><div class="ctrl-keys"><kbd>P</kbd> · <kbd>R</kbd> · <kbd>M</kbd></div><span>Pause · Restart · Mute</span></div>
+        <div class="selector-box">
+          <div class="selector-head"><span class="selector-label">AIRCRAFT LIVERY</span><span class="selector-keys"><kbd>Q</kbd> / <kbd>E</kbd></span></div>
+          <div id="livery-selector" class="livery-pills"></div>
         </div>
       </div>
-    </div>
-
-    <!-- Pause Overlay -->
-    <div id="pause-screen" class="overlay-screen modal-screen hidden">
-      <div class="modal-card pause-card">
-        <div class="modal-kicker">FLIGHT PAUSED</div>
-        <h2 class="modal-title">HOLDING PATTERN</h2>
-        <div class="modal-actions">
-          <button id="btn-resume" class="cta-btn primary" type="button">RESUME FLIGHT (P)</button>
-          <button id="btn-pause-restart" class="cta-btn secondary" type="button">RESTART SORTIE (R)</button>
-        </div>
+      <div class="selector-box refit-title-box">
+        <div class="selector-head"><span class="selector-label">⚙ PRE-FLIGHT REFIT (LEG 1 OF 3 · 9 TOTAL REFITS)</span><span class="selector-keys"><kbd>7</kbd> <kbd>8</kbd> <kbd>9</kbd></span></div>
+        <div id="refit-selector" class="refit-pills"></div>
       </div>
-    </div>
-
-    <!-- Victory Overlay -->
-    <div id="victory-screen" class="overlay-screen modal-screen hidden">
-      <div class="report-card victory-card">
-        <div class="report-banner gold-banner">
-          <span class="banner-sub">SORTIE COMPLETE · 缙云航线</span>
-          <h2 class="banner-title">SUMMIT LANDING</h2>
-        </div>
-
-        <div class="report-body">
-          <div class="grade-showcase">
-            <div class="grade-label">FLIGHT GRADE</div>
-            <div id="vic-grade" class="grade-letter">S</div>
-            <div id="vic-landing-tag" class="landing-quality">BUTTER TOUCHDOWN</div>
-          </div>
-
-          <div class="report-stats">
-            <div class="stat-tile">
-              <span class="stat-k">FLIGHT TIME</span>
-              <span id="vic-time" class="stat-v cyan">01:58</span>
-            </div>
-            <div class="stat-tile">
-              <span class="stat-k">RINGS · COMBO</span>
-              <span id="vic-rings" class="stat-v amber">12 / 12 · ×4</span>
-            </div>
-            <div class="stat-tile">
-              <span class="stat-k">ACE GHOST RIVAL</span>
-              <span id="vic-rival" class="stat-v emerald">BEAT -10.0s</span>
-            </div>
-            <div class="stat-tile">
-              <span class="stat-k">STARLIGHT</span>
-              <span id="vic-stars" class="stat-v cyan">26 / 32</span>
-            </div>
-            <div class="stat-tile stat-wide-sub">
-              <span class="stat-k">TOUCHDOWN TELEMETRY</span>
-              <span id="vic-touchdown" class="stat-v">138 km/h · -2.4 m/s</span>
-            </div>
-            <div class="stat-tile stat-wide">
-              <span class="stat-k">TOTAL SCORE</span>
-              <span id="vic-score" class="stat-v score-big amber">16,450</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="report-footer">
-          <button id="btn-fly-again" class="cta-btn gold" type="button">FLY AGAIN (ENTER / R)</button>
-        </div>
+      <div class="title-feats-box">
+        <div class="title-feats-head"><span class="selector-label">♛ 12 FLIGHT FEATS COLLECTION</span><span id="title-feats-count" class="title-feats-meta">LIFETIME 0/12 · +3,400 BONUS</span></div>
+        <div id="title-feats-grid" class="title-feats-grid"></div>
       </div>
-    </div>
-
-    <!-- Defeat Overlay -->
-    <div id="defeat-screen" class="overlay-screen modal-screen hidden">
-      <div class="report-card defeat-card">
-        <div class="report-banner red-banner">
-          <span class="banner-sub">SORTIE TERMINATED</span>
-          <h2 id="def-cause" class="banner-title">TERRAIN STRIKE</h2>
-        </div>
-
-        <div class="defeat-body">
-          <p id="def-detail" class="defeat-detail">
-            Aircraft impacted the canyon slope before reaching the summit strip.
-          </p>
-          <div class="report-stats compact">
-            <div class="stat-tile">
-              <span class="stat-k">RINGS CLEARED</span>
-              <span id="def-rings" class="stat-v cyan">0 / 12</span>
-            </div>
-            <div class="stat-tile">
-              <span class="stat-k">STARLIGHT</span>
-              <span id="def-stars" class="stat-v amber">0</span>
-            </div>
-            <div class="stat-tile">
-              <span class="stat-k">TIME FLOWN</span>
-              <span id="def-time" class="stat-v">00:00</span>
-            </div>
-            <div class="stat-tile">
-              <span class="stat-k">SCORE</span>
-              <span id="def-score" class="stat-v amber">0</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="report-footer">
-          <button id="btn-retry" class="cta-btn danger" type="button">RETRY SORTIE (ENTER / R)</button>
-        </div>
+      <button id="btn-start" class="cta-btn primary" type="button"><span class="cta-glow"></span><span class="cta-text">PRESS ENTER OR CLICK TO TAKE OFF (FULL SORTIE)</span></button>
+      <div class="controls-strip">
+        <span><kbd>W</kbd>/<kbd>S</kbd> Pitch</span><span><kbd>A</kbd>/<kbd>D</kbd> Bank</span><span><kbd>Shift</kbd>/<kbd>Space</kbd> Thr &amp; Brake</span>
+        <span><kbd>X</kbd> Smoke</span><span><kbd>C</kbd> Cockpit</span><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Tier</span>
+        <span><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd> Leg</span><span><kbd>7</kbd><kbd>8</kbd><kbd>9</kbd> Refit</span><span><kbd>Q</kbd>/<kbd>E</kbd> Livery</span><span><kbd>P</kbd>·<kbd>R</kbd>·<kbd>M</kbd></span>
       </div>
     </div>
   </div>
 
-  <!-- Classic script load order: zero ES modules, zero external requests -->
-  <script src="vendor/three.min.js"></script>
-  <script src="src/physics.js"></script>
-  <script src="src/rings.js"></script>
-  <script src="src/rival.js"></script>
-  <script src="src/world-life.js"></script>
-  <script src="src/effects.js"></script>
-  <script src="src/hud.js"></script>
-  <script src="src/aircraft.js"></script>
-  <script src="src/audio.js"></script>
-  <script src="src/terrain.js"></script>
-  <script src="src/main.js"></script>
+  <!-- Pause Overlay -->
+  <div id="pause-screen" class="overlay-screen modal-screen hidden">
+    <div class="modal-card pause-card">
+      <div class="modal-kicker">FLIGHT PAUSED</div>
+      <h2 class="modal-title">HOLDING PATTERN</h2>
+      <div class="modal-actions">
+        <button id="btn-resume" class="cta-btn primary" type="button">RESUME FLIGHT (P)</button>
+        <button id="btn-pause-restart" class="cta-btn secondary" type="button">RESTART LEG (R)</button>
+        <button id="btn-pause-title" class="cta-btn secondary" type="button">TITLE / LOADOUT</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Victory Overlay -->
+  <div id="victory-screen" class="overlay-screen modal-screen hidden">
+    <div class="report-card victory-card">
+      <div class="report-banner gold-banner">
+        <div class="banner-top-row">
+          <span class="banner-sub">SORTIE COMPLETE · 缙云航线</span>
+          <div class="banner-badges">
+            <span id="vic-record-stamp" class="record-stamp hidden">★ NEW RECORD</span>
+            <span id="vic-loadout" class="banner-loadout">SCARLET CREST · ACE ×1.15</span>
+          </div>
+        </div>
+        <h2 class="banner-title">SUMMIT LANDING</h2>
+      </div>
+      <div class="report-body">
+        <div class="grade-showcase">
+          <div class="grade-label">FLIGHT GRADE</div><div id="vic-grade" class="grade-letter">S</div>
+          <div id="vic-landing-tag" class="landing-quality">BUTTER TOUCHDOWN</div>
+        </div>
+        <div class="report-stats">
+          <div class="stat-tile"><span class="stat-k">FLIGHT TIME</span><span id="vic-time" class="stat-v cyan">01:58</span></div>
+          <div class="stat-tile"><span class="stat-k">RINGS · COMBO</span><span id="vic-rings" class="stat-v amber">12 / 12 · ×4</span></div>
+          <div class="stat-tile"><span id="vic-rival-label" class="stat-k">ACE GHOST RIVAL</span><span id="vic-rival" class="stat-v emerald">BEAT -10.0s</span></div>
+          <div class="stat-tile"><span class="stat-k">STARLIGHT</span><span id="vic-stars" class="stat-v cyan">26 / 32</span></div>
+          <div class="stat-tile stat-wide-sub"><span class="stat-k">TOUCHDOWN TELEMETRY</span><span id="vic-touchdown" class="stat-v">138 km/h · -2.4 m/s</span></div>
+          <div class="stat-tile stat-wide">
+            <div class="score-tile-left"><span class="stat-k">TOTAL SCORE</span><span id="vic-best-line" class="best-subline">ACE BEST · 01:58 · 19,450</span></div>
+            <span id="vic-score" class="stat-v score-big amber">19,450</span>
+          </div>
+        </div>
+      </div>
+      <div class="vic-refits-section">
+        <span class="vic-refits-label">⚙ REFITS TAKEN</span>
+        <div id="vic-refits-list" class="vic-refits-list"></div>
+      </div>
+      <div class="vic-feats-section">
+        <div class="vic-feats-head"><span class="vic-feats-title">♛ SORTIE FEATS CHECKLIST</span><span id="vic-feats-summary" class="vic-feats-summary">11 / 12 UNLOCKED</span></div>
+        <div id="vic-feats-grid" class="vic-feats-grid"></div>
+      </div>
+      <div class="report-footer">
+        <button id="btn-vic-title" class="cta-btn secondary" type="button">LOADOUT</button>
+        <button id="btn-fly-again" class="cta-btn gold" type="button">FLY AGAIN (ENTER / R)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Defeat Overlay -->
+  <div id="defeat-screen" class="overlay-screen modal-screen hidden">
+    <div class="report-card defeat-card">
+      <div class="report-banner red-banner"><span class="banner-sub">SORTIE TERMINATED</span><h2 id="def-cause" class="banner-title">TERRAIN STRIKE</h2></div>
+      <div class="defeat-body">
+        <p id="def-detail" class="defeat-detail">Aircraft impacted the canyon slope before reaching the summit strip.</p>
+        <div class="report-stats compact">
+          <div class="stat-tile"><span class="stat-k">RINGS CLEARED</span><span id="def-rings" class="stat-v cyan">0 / 12</span></div>
+          <div class="stat-tile"><span class="stat-k">FEATS · STARS</span><span id="def-stars" class="stat-v amber">0/12 · 0✦</span></div>
+          <div class="stat-tile"><span class="stat-k">TIME FLOWN</span><span id="def-time" class="stat-v">00:00</span></div>
+          <div class="stat-tile"><span class="stat-k">SCORE</span><span id="def-score" class="stat-v amber">0</span></div>
+        </div>
+      </div>
+      <div class="report-footer">
+        <button id="btn-def-title" class="cta-btn secondary" type="button">LOADOUT</button>
+        <button id="btn-retry" class="cta-btn danger" type="button">RETRY SORTIE (ENTER / R)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Classic script load order: systems first, geometry/VFX/staging last -->
+<script src="vendor/three.min.js"></script>
+<script src="src/manifest.js"></script>
+<script src="src/main.js"></script>
+<script src="src/feats.js"></script>
+<script src="src/rival.js"></script>
+<script src="src/physics.js"></script>
+<script src="src/rings.js"></script>
+<script src="src/world-life.js"></script>
+<script src="src/hud.js"></script>
+<script src="src/terrain.js"></script>
+<script src="src/aircraft.js"></script>
+<script src="src/effects.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/shot-staging.js"></script>
 </body>
 </html>
