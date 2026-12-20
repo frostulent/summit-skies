@@ -11,6 +11,9 @@
     <!-- WebGL Viewport -->
     <div id="viewport"></div>
 
+    <!-- Storm Canopy Raindrop Glass Overlay (Cockpit View in Storm Gorge) -->
+    <canvas id="cockpit-rain-canvas" class="cockpit-rain-canvas hidden"></canvas>
+
     <!-- In-Flight HUD Layer -->
     <div id="hud" class="hud hidden" aria-hidden="true">
       <!-- Corner Wordmark -->
@@ -21,7 +24,7 @@
         <span id="hud-mute-badge" class="mute-badge hidden">MUTED</span>
       </div>
 
-      <!-- Top-Left: Altitude, Vertical Speed & Thermal/Skim Status -->
+      <!-- Top-Left: Altitude, Vertical Speed & Flight Event Pills -->
       <div class="hud-panel panel-alt">
         <div class="panel-header">
           <span class="panel-label">ALTITUDE</span>
@@ -43,10 +46,20 @@
         <div class="flight-status-pills">
           <span id="hud-thermal-pill" class="status-pill thermal hidden">▲ THERMAL LIFT</span>
           <span id="hud-skim-pill" class="status-pill skim hidden">⚡ CANYON SKIM</span>
+          <span id="hud-nearmiss-pill" class="status-pill nearmiss hidden">✦ NEAR MISS</span>
         </div>
       </div>
 
-      <!-- Top-Center: Scrolling Heading Compass, Wind Readout & Named Leg Banner -->
+      <!-- Mid-Left: Tactical Course Minimap, Elevation Profile & Ghost Rival Split -->
+      <div id="hud-minimap-panel" class="hud-panel panel-minimap">
+        <div class="panel-header">
+          <span class="panel-label">COURSE PROFILE</span>
+          <span id="hud-rival-chip" class="rival-chip ahead">RIVAL -0.0s</span>
+        </div>
+        <canvas id="minimap-canvas" width="184" height="72"></canvas>
+      </div>
+
+      <!-- Top-Center: Scrolling Heading Compass & Live Wind Readout -->
       <div class="hud-panel panel-compass">
         <div class="compass-frame">
           <div id="compass-tape" class="compass-tape"></div>
@@ -67,10 +80,10 @@
         <span id="hud-leg-code" class="leg-code">LEG 1</span>
         <span id="hud-leg-name" class="leg-name">VALLEY RUN</span>
         <span class="leg-sep">·</span>
-        <span id="hud-leg-obj" class="leg-obj">Thread Rings 01–04 down the sunlit canyon</span>
+        <span id="hud-leg-obj" class="leg-obj">Thread Rings 01–04 down the sunlit river canyon</span>
       </div>
 
-      <!-- Top-Right: Airspeed, Throttle & Fuel Gauge -->
+      <!-- Top-Right: Airspeed, Throttle, Fuel & Systems Strip -->
       <div class="hud-panel panel-spd">
         <div class="panel-header">
           <span class="panel-label">AIRSPEED</span>
@@ -98,9 +111,13 @@
             <div id="hud-fuel-fill" class="fuel-fill"></div>
           </div>
         </div>
+        <div class="sys-pills">
+          <span id="hud-smoke-pill" class="sys-pill smoke-on">SMOKE · CRIMSON</span>
+          <span id="hud-flaps-pill" class="sys-pill flaps hidden">FLAPS</span>
+        </div>
       </div>
 
-      <!-- Center-Top: Warnings & Final Approach Checklist -->
+      <!-- Center-Top: Warnings & PAPI Final Approach Checklist -->
       <div id="hud-alert-stack" class="hud-alert-stack">
         <div id="hud-warning-banner" class="warning-banner hidden">
           <span id="hud-warning-icon" class="warning-icon">▲</span>
@@ -108,6 +125,13 @@
         </div>
         <div id="hud-approach-bar" class="approach-bar hidden">
           <span class="approach-title">SUMMIT FINAL</span>
+          <span id="hud-papi-strip" class="papi-strip" title="4-Light PAPI Glide-Slope">
+            <i class="papi-bulb white"></i>
+            <i class="papi-bulb white"></i>
+            <i class="papi-bulb red"></i>
+            <i class="papi-bulb red"></i>
+            <span id="hud-papi-gs" class="papi-gs">4.8°</span>
+          </span>
           <span id="chk-spd" class="chk-pill">SPD &lt; 185</span>
           <span id="chk-sink" class="chk-pill">SINK &lt; 7</span>
           <span id="chk-align" class="chk-pill">ALIGN</span>
@@ -131,12 +155,12 @@
         </div>
       </div>
 
-      <!-- Floating Score / Event Toast -->
+      <!-- Floating Score / Event Callout Layer -->
       <div id="hud-toast-layer" class="toast-layer"></div>
 
       <!-- Cockpit Instrument Coaming (visible in cockpit view) -->
       <div id="cockpit-overlay" class="cockpit-overlay hidden">
-        <canvas id="cockpit-canvas" width="960" height="230"></canvas>
+        <canvas id="cockpit-canvas" width="960" height="236"></canvas>
       </div>
 
       <!-- Bottom-Left: Score, Perfect Combo Badge, Starlight & Course Ribbon -->
@@ -188,9 +212,9 @@
       <div id="hud-controls-hint" class="controls-hint">
         <span><kbd>W</kbd><kbd>S</kbd> Pitch</span>
         <span><kbd>A</kbd><kbd>D</kbd> Roll</span>
-        <span><kbd>Shift</kbd> Throttle</span>
+        <span><kbd>Shift</kbd> Thr</span>
         <span><kbd>Space</kbd> Brake</span>
-        <span>Mouse Steer</span>
+        <span><kbd>X</kbd> Smoke</span>
         <span><kbd>C</kbd> View</span>
         <span><kbd>P</kbd> Pause</span>
         <span><kbd>R</kbd> Reset</span>
@@ -201,14 +225,32 @@
     <!-- Title Screen Overlay -->
     <div id="title-screen" class="overlay-screen title-screen">
       <div class="title-card">
-        <div class="title-eyebrow">DUSK ALPINE SORTIE · 3 LEGS · 4-MINUTE FLIGHT</div>
+        <div class="title-eyebrow">DUSK ALPINE AIR RACE · 3 LEGS · ACE GHOST RIVAL</div>
         <h1 class="title-main">SUMMIT SKIES</h1>
         <div class="title-zh">缙 云 航 线</div>
         <p class="title-desc">
-          Take off from the valley strip, carve through Valley Run, Storm Gorge, and Summit Approach,
-          chain PERFECT golden rings, ride rising thermal columns, gather starlight for fuel, and touch
-          down cleanly on the lit summit strip before dusk fades.
+          Launch from the valley airstrip, race holographic ace <strong>KESTREL-02</strong> through twelve molten-gold rings,
+          ride rising thermal columns, skim waterfalls and pine ridges, gather starlight for fuel, and touch down cleanly
+          on the PAPI-guided Summit Strip before twilight fades.
         </p>
+
+        <div class="leg-cards">
+          <div class="leg-card">
+            <span class="leg-card-tag">LEG 1 · RINGS 01–04</span>
+            <strong>VALLEY RUN</strong>
+            <span>Sunlit river, Jinyun Hamlet, balloons &amp; falls</span>
+          </div>
+          <div class="leg-card storm-card">
+            <span class="leg-card-tag">LEG 2 · RINGS 05–08</span>
+            <strong>STORM GORGE</strong>
+            <span>Rain squalls, lightning &amp; shifting crosswinds</span>
+          </div>
+          <div class="leg-card summit-card">
+            <span class="leg-card-tag">LEG 3 · RINGS 09–12</span>
+            <strong>SUMMIT APPROACH</strong>
+            <span>Above the clouds · PAPI glide-slope landing</span>
+          </div>
+        </div>
 
         <button id="btn-start" class="cta-btn primary" type="button">
           <span class="cta-glow"></span>
@@ -218,9 +260,9 @@
         <div class="controls-grid">
           <div class="ctrl-item"><div class="ctrl-keys"><kbd>W</kbd> / <kbd>S</kbd></div><span>Pitch Nose Down / Up</span></div>
           <div class="ctrl-item"><div class="ctrl-keys"><kbd>A</kbd> / <kbd>D</kbd></div><span>Bank &amp; Coordinated Turn</span></div>
-          <div class="ctrl-item"><div class="ctrl-keys"><kbd>Shift</kbd> / <kbd>Space</kbd></div><span>Throttle Up / Brake</span></div>
-          <div class="ctrl-item"><div class="ctrl-keys"><kbd>Mouse</kbd></div><span>Gentle Flight Steer</span></div>
-          <div class="ctrl-item"><div class="ctrl-keys"><kbd>C</kbd></div><span>Chase / Cockpit View</span></div>
+          <div class="ctrl-item"><div class="ctrl-keys"><kbd>Shift</kbd> / <kbd>Space</kbd></div><span>Throttle / Brake &amp; Flaps</span></div>
+          <div class="ctrl-item"><div class="ctrl-keys"><kbd>X</kbd> / <kbd>Mouse</kbd></div><span>Airshow Smoke · Gentle Steer</span></div>
+          <div class="ctrl-item"><div class="ctrl-keys"><kbd>C</kbd></div><span>Chase / Riveted Cockpit</span></div>
           <div class="ctrl-item"><div class="ctrl-keys"><kbd>P</kbd> · <kbd>R</kbd> · <kbd>M</kbd></div><span>Pause · Restart · Mute</span></div>
         </div>
       </div>
@@ -263,16 +305,20 @@
               <span id="vic-rings" class="stat-v amber">12 / 12 · ×4</span>
             </div>
             <div class="stat-tile">
+              <span class="stat-k">ACE GHOST RIVAL</span>
+              <span id="vic-rival" class="stat-v emerald">BEAT -10.0s</span>
+            </div>
+            <div class="stat-tile">
               <span class="stat-k">STARLIGHT</span>
               <span id="vic-stars" class="stat-v cyan">26 / 32</span>
             </div>
-            <div class="stat-tile">
-              <span class="stat-k">TOUCHDOWN</span>
+            <div class="stat-tile stat-wide-sub">
+              <span class="stat-k">TOUCHDOWN TELEMETRY</span>
               <span id="vic-touchdown" class="stat-v">138 km/h · -2.4 m/s</span>
             </div>
             <div class="stat-tile stat-wide">
               <span class="stat-k">TOTAL SCORE</span>
-              <span id="vic-score" class="stat-v score-big amber">14,850</span>
+              <span id="vic-score" class="stat-v score-big amber">16,450</span>
             </div>
           </div>
         </div>
@@ -324,12 +370,15 @@
 
   <!-- Classic script load order: zero ES modules, zero external requests -->
   <script src="vendor/three.min.js"></script>
-  <script src="src/audio.js"></script>
-  <script src="src/terrain.js"></script>
-  <script src="src/aircraft.js"></script>
   <script src="src/physics.js"></script>
   <script src="src/rings.js"></script>
+  <script src="src/rival.js"></script>
+  <script src="src/world-life.js"></script>
+  <script src="src/effects.js"></script>
   <script src="src/hud.js"></script>
+  <script src="src/aircraft.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/terrain.js"></script>
   <script src="src/main.js"></script>
 </body>
 </html>
