@@ -354,6 +354,28 @@
       }
     }
 
+    // Airframe refit prompt & latch installation chimes
+    function playRefitPrompt() {
+      if (!ctx || muted) return;
+      playTone(523.25, 0.0, 0.16, 'sine', 0.12);
+      playTone(659.25, 0.07, 0.22, 'triangle', 0.12);
+    }
+
+    function playRefitSelect() {
+      if (!ctx || muted) return;
+      playTone(440.0, 0.0, 0.14, 'triangle', 0.16);
+      playTone(659.25, 0.05, 0.18, 'triangle', 0.18);
+      playTone(987.77, 0.10, 0.28, 'sine', 0.15);
+    }
+
+    // Feat medal unlock shimmering triad chime
+    function playFeatUnlock() {
+      if (!ctx || muted) return;
+      playTone(587.33, 0.0, 0.22, 'triangle', 0.20);
+      playTone(880.0, 0.06, 0.28, 'triangle', 0.22);
+      playTone(1174.66, 0.13, 0.42, 'sine', 0.18);
+    }
+
     // Golden Victory Fanfare
     function playVictoryFanfare() {
       if (!ctx || muted) return;
@@ -436,6 +458,9 @@
       playNearMiss: playNearMiss,
       playSmokeToggle: playSmokeToggle,
       playRivalPass: playRivalPass,
+      playRefitPrompt: playRefitPrompt,
+      playRefitSelect: playRefitSelect,
+      playFeatUnlock: playFeatUnlock,
       playFireworkPop: playFireworkPop,
       playThunder: playThunder,
       playTouchdown: playTouchdown,

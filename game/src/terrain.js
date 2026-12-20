@@ -121,8 +121,8 @@
     zExit: -3820
   };
 
-  // Golden-hour sun sits low northwest down the canyon; key light rakes dramatically across ridges
-  var SUN_DIRECTION = new THREE.Vector3(-0.18, 0.165, -0.969).normalize();
+  // Golden-hour sun sits above the northwest saddle so sunset rays gleam without blinding ring cores
+  var SUN_DIRECTION = new THREE.Vector3(-0.235, 0.215, -0.948).normalize();
   var KEY_LIGHT_DIR = new THREE.Vector3(-0.66, 0.36, -0.66).normalize();
 
   // ------------------------------------------------------------------------
@@ -537,20 +537,27 @@
         '    col = mix(uHorizon, uGround, smoothstep(0.0, -0.22, h));',
         '  }',
         '  float sunDot = max(dot(d, normalize(uSunDir)), 0.0);',
+        '  float stormKill = 1.0 - smoothstep(0.12, 0.85, uStormMix) * 0.94;',
         '  float horizonBand = exp(-abs(h - 0.05) * 8.2) * pow(sunDot, 1.8) * 0.52;',
         '  float mieWide = pow(sunDot, 4.8) * 0.50;',
         '  float mieTight = pow(sunDot, 42.0) * 0.92;',
         '  float sunDisc = smoothstep(0.9984, 0.9993, sunDot);',
-        '  col += uSunGlow * (horizonBand + mieWide + mieTight) * (1.0 - uStormMix * 0.48);',
-        '  col = mix(col, vec3(1.0, 0.98, 0.90), sunDisc * (1.0 - uStormMix * 0.55));',
+        '  col += uSunGlow * (horizonBand + mieWide + mieTight) * stormKill;',
+        '  col = mix(col, vec3(1.0, 0.98, 0.90), sunDisc * stormKill);',
         '  // High-altitude painted sunset cirrus veil',
         '  float cirrusWave = sin(d.x * 16.0 + d.z * 7.0) * cos(d.x * 7.0 - d.z * 13.0);',
         '  float cirrusBand = smoothstep(0.16, 0.30, h) * (1.0 - smoothstep(0.34, 0.54, h));',
-        '  col += vec3(0.98, 0.58, 0.42) * max(0.0, cirrusWave) * cirrusBand * 0.14 * (1.0 - uStormMix * 0.7);',
-        '  // Storm Gorge brooding & lightning sky flash',
-        '  vec3 stormTint = vec3(0.10, 0.13, 0.24);',
-        '  col = mix(col, mix(col * 0.52, stormTint, 0.48), uStormMix * 0.76);',
-        '  col += vec3(0.58, 0.72, 1.0) * uLightning * smoothstep(-0.05, 0.55, h);',
+        '  col += vec3(0.98, 0.58, 0.42) * max(0.0, cirrusWave) * cirrusBand * 0.14 * stormKill;',
+        '  // Storm Gorge overcast slate-gray sky & lightning flash',
+        '  vec3 stormHor = vec3(0.22, 0.26, 0.32);',
+        '  vec3 stormMid = vec3(0.12, 0.15, 0.21);',
+        '  vec3 stormZen = vec3(0.05, 0.07, 0.11);',
+        '  vec3 stormSky = mix(stormHor, stormMid, smoothstep(0.0, 0.28, max(0.0, h)));',
+        '  stormSky = mix(stormSky, stormZen, smoothstep(0.24, 0.72, max(0.0, h)));',
+        '  float cloudBand = sin(d.x * 11.0 + d.z * 5.0 + uTime * 0.15) * cos(d.x * 6.0 - d.z * 9.0);',
+        '  stormSky += vec3(0.04, 0.05, 0.065) * cloudBand * smoothstep(0.02, 0.45, h);',
+        '  col = mix(col, stormSky, smoothstep(0.08, 0.88, uStormMix) * 0.92);',
+        '  col += vec3(0.62, 0.78, 1.0) * uLightning * 0.72 * smoothstep(-0.05, 0.65, h);',
         '  // Crisp twinkling twilight stars in upper indigo sky',
         '  if (d.y > 0.18) {',
         '    vec2 grid = floor(d.xz / (d.y + 0.16) * 165.0);',
@@ -711,8 +718,8 @@
   // Sculpted Layered Distant Mountain Ranges (Organic Serrated Alpine Ridges)
   // ------------------------------------------------------------------------
   function createAlpineRidgeRange(length, depth, maxH, seed, baseHex, midHex, crestHex, snowLine) {
-    var segL = 44;
-    var segD = 12;
+    var segL = 88;
+    var segD = 20;
     var geo = new THREE.PlaneGeometry(length, depth, segL, segD);
     geo.rotateX(-Math.PI / 2);
 
@@ -723,49 +730,68 @@
     var cBase = new THREE.Color(baseHex);
     var cMid = new THREE.Color(midHex);
     var cCrest = new THREE.Color(crestHex);
-    var cSnow = new THREE.Color(0xffe9d4);
+    var cSnowLit = new THREE.Color(0xfff0dc);
+    var cSnowShade = new THREE.Color(0x88a4d4);
     var col = new THREE.Color();
+    var snowCol = new THREE.Color();
 
     for (var i = 0; i < count; i++) {
       var lx = pos.getX(i);
       var lz = pos.getZ(i);
-      var u = (lx + length * 0.5) / length; // 0..1 along range
-      var v = (lz + depth * 0.5) / depth;   // 0..1 front-to-back
+      var u = (lx + length * 0.5) / length;
+      var v = (lz + depth * 0.5) / depth;
 
-      var envX = Math.pow(Math.sin(u * Math.PI), 0.72);
-      var envZ = Math.pow(Math.sin(v * Math.PI), 1.35);
+      var envX = Math.pow(Math.sin(u * Math.PI), 0.65);
+      var envZ = Math.pow(Math.sin(v * Math.PI), 1.28);
 
-      // Multi-peak serrated alpine silhouette
-      var r1 = ridged2D(u * 4.2 + seed * 3.1, v * 2.1 + seed * 1.7, 4);
-      var r2 = ridged2D(u * 9.5 - seed * 2.4, v * 4.4 + seed * 5.2, 3);
-      var subPeaks = 0.58 + 0.42 * Math.sin(u * Math.PI * 5.0 + seed);
-      var h = maxH * envX * envZ * clamp(r1 * 0.72 + r2 * 0.34, 0, 1.15) * subPeaks;
+      // Multi-octave serrated alpine crags and asymmetric peaks
+      var r1 = ridged2D(u * 6.4 + seed * 3.1, v * 2.6 + seed * 1.7, 4);
+      var r2 = ridged2D(u * 14.5 - seed * 2.4, v * 5.8 + seed * 5.2, 3);
+      var r3 = ridged2D(u * 26.0 + seed * 1.3, v * 9.5 - seed * 3.7, 2);
+      var massifs = 0.46 + 0.54 * Math.pow(0.5 + 0.5 * Math.sin(u * Math.PI * 7.0 + seed), 0.85);
+      var h = maxH * envX * envZ * clamp(r1 * 0.62 + r2 * 0.28 + r3 * 0.16, 0, 1.18) * massifs;
 
-      // Subtle lateral jaggedness along crest
-      var shiftZ = (r2 - 0.5) * depth * 0.24 * envZ;
+      var shiftZ = (r2 - 0.5) * depth * 0.26 * envZ;
       pos.setXYZ(i, lx, h, lz + shiftZ);
+    }
 
-      var hNorm = clamp(h / Math.max(1, maxH * 0.85), 0, 1);
-      if (hNorm < 0.45) {
-        col.copy(cBase).lerp(cMid, hNorm / 0.45);
-      } else if (hNorm < snowLine) {
-        col.copy(cMid).lerp(cCrest, (hNorm - 0.45) / Math.max(0.05, snowLine - 0.45));
+    geo.computeVertexNormals();
+    var norm = geo.attributes.normal;
+    var effectiveSnow = Math.max(0.46, (snowLine || 0.66) - 0.16);
+
+    for (var j = 0; j < count; j++) {
+      var hVal = pos.getY(j);
+      var nx = norm.getX(j);
+      var ny = norm.getY(j);
+      var nz = norm.getZ(j);
+      var sunDot = clamp(nx * KEY_LIGHT_DIR.x + ny * KEY_LIGHT_DIR.y + nz * KEY_LIGHT_DIR.z, 0, 1);
+      var slope = 1 - clamp(ny, 0, 1);
+      var hNorm = clamp(hVal / Math.max(1, maxH * 0.78), 0, 1);
+
+      if (hNorm < 0.40) {
+        col.copy(cBase).lerp(cMid, hNorm / 0.40);
       } else {
-        col.copy(cCrest).lerp(cSnow, smoothstep(snowLine, Math.min(0.98, snowLine + 0.20), hNorm));
+        col.copy(cMid).lerp(cCrest, clamp((hNorm - 0.40) / 0.36, 0, 1));
+      }
+      col.multiplyScalar(0.66 + sunDot * 0.52);
+
+      var snowMask = smoothstep(effectiveSnow, effectiveSnow + 0.18, hNorm) * (1 - smoothstep(0.54, 0.78, slope));
+      if (snowMask > 0.01) {
+        snowCol.copy(cSnowShade).lerp(cSnowLit, smoothstep(0.15, 0.72, sunDot));
+        col.lerp(snowCol, clamp(snowMask, 0, 1));
       }
 
-      colors[i * 3] = col.r;
-      colors[i * 3 + 1] = col.g;
-      colors[i * 3 + 2] = col.b;
+      colors[j * 3] = clamp(col.r, 0, 1);
+      colors[j * 3 + 1] = clamp(col.g, 0, 1);
+      colors[j * 3 + 2] = clamp(col.b, 0, 1);
     }
 
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.computeVertexNormals();
 
     var mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.94,
-      metalness: 0.02,
+      roughness: 0.90,
+      metalness: 0.03,
       flatShading: false
     });
     return new THREE.Mesh(geo, mat);
@@ -1312,9 +1338,9 @@
           stormMaterials.push({
             mat: mat,
             fairColor: new THREE.Color(0xf4c8c0),
-            stormColor: new THREE.Color(rng() < 0.5 ? 0x52587c : 0x625f84),
-            fairOpacity: 0.28,
-            stormOpacity: baseOp
+            stormColor: new THREE.Color(rng() < 0.5 ? 0x2a3342 : 0x384354),
+            fairOpacity: 0.24,
+            stormOpacity: clamp(baseOp + 0.16, 0.62, 0.86)
           });
         }
 
@@ -1380,12 +1406,12 @@
       spawnCloudCluster(mx, my, mz, 0.75 + rng() * 0.45, 'mist');
     }
 
-    // 4. Leg 2 Storm Gorge cloud deck (dynamically turns brooding dark ONLY when stormMix rises!)
-    for (var s = 0; s < 20; s++) {
-      var sz = lerp(-2680, STORM_ZONE.zExit + 40, rng());
-      var sx = getCanyonCenterX(sz) + (rng() - 0.5) * 1050;
-      var sy = getCanyonFloorElevation(sz) + 320 + rng() * 160;
-      spawnCloudCluster(sx, sy, sz, 1.0 + rng() * 0.55, 'storm');
+    // 4. Leg 2 Storm Gorge overhanging thunderhead deck
+    for (var s = 0; s < 28; s++) {
+      var sz = lerp(-2420, STORM_ZONE.zExit + 20, rng());
+      var sx = getCanyonCenterX(sz) + (rng() - 0.5) * 1120;
+      var sy = getCanyonFloorElevation(sz) + 245 + rng() * 175;
+      spawnCloudCluster(sx, sy, sz, 1.05 + rng() * 0.65, 'storm');
     }
 
     // 5. Curated hero sunset clouds framing Cover, Valley & Victory skies cleanly
@@ -1409,10 +1435,126 @@
   }
 
   // ------------------------------------------------------------------------
-  // Leg 2 Storm Gorge Front: Rain Streak Particles & Lightning Flashes
+  // Leg 2 Storm Gorge Front: Rain Streaks & Procedural Forked Lightning Bolt
   // ------------------------------------------------------------------------
+  function createForkedLightningBolt() {
+    var group = new THREE.Group();
+    group.visible = false;
+
+    // Build thick volumetric ribbon quads for main bolt + 4 branching forks so WebGL renders crisp width
+    function buildBoltMesh(segments, coreMat, glowMat) {
+      var corePos = [];
+      var glowPos = [];
+      for (var i = 0; i < segments.length; i++) {
+        var seg = segments[i];
+        var a = seg[0], b = seg[1], w = seg[2];
+        var gw = w * 2.6;
+        for (var axis = 0; axis < 2; axis++) {
+          var ox = axis === 0 ? w : 0;
+          var oz = axis === 1 ? w : 0;
+          corePos.push(
+            a.x - ox, a.y, a.z - oz,  a.x + ox, a.y, a.z + oz,  b.x - ox * 0.82, b.y, b.z - oz * 0.82,
+            a.x + ox, a.y, a.z + oz,  b.x + ox * 0.82, b.y, b.z + oz * 0.82,  b.x - ox * 0.82, b.y, b.z - oz * 0.82
+          );
+          var gox = axis === 0 ? gw : 0;
+          var goz = axis === 1 ? gw : 0;
+          glowPos.push(
+            a.x - gox, a.y, a.z - goz,  a.x + gox, a.y, a.z + goz,  b.x - gox * 0.82, b.y, b.z - goz * 0.82,
+            a.x + gox, a.y, a.z + goz,  b.x + gox * 0.82, b.y, b.z + goz * 0.82,  b.x - gox * 0.82, b.y, b.z - goz * 0.82
+          );
+        }
+      }
+      var coreGeo = new THREE.BufferGeometry();
+      coreGeo.setAttribute('position', new THREE.Float32BufferAttribute(corePos, 3));
+      var glowGeo = new THREE.BufferGeometry();
+      glowGeo.setAttribute('position', new THREE.Float32BufferAttribute(glowPos, 3));
+      group.add(new THREE.Mesh(glowGeo, glowMat));
+      group.add(new THREE.Mesh(coreGeo, coreMat));
+    }
+
+    var coreMat = new THREE.MeshBasicMaterial({
+      color: 0xf4fbff,
+      transparent: true,
+      opacity: 0.96,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false
+    });
+    var glowMat = new THREE.MeshBasicMaterial({
+      color: 0x5eb8ff,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false
+    });
+
+    // Crisp multi-segment jagged main trunk descending 240m from storm clouds
+    var mainPts = [
+      new THREE.Vector3(0, 240, 0),
+      new THREE.Vector3(-8, 218, 4),
+      new THREE.Vector3(5, 198, -3),
+      new THREE.Vector3(-12, 176, 6),
+      new THREE.Vector3(-2, 156, -4),
+      new THREE.Vector3(-18, 134, 7),
+      new THREE.Vector3(-8, 114, -5),
+      new THREE.Vector3(-22, 92, 5),
+      new THREE.Vector3(-12, 70, -4),
+      new THREE.Vector3(-26, 48, 3),
+      new THREE.Vector3(-16, 24, -3),
+      new THREE.Vector3(-24, 0, 2)
+    ];
+    var segments = [];
+    for (var m = 0; m < mainPts.length - 1; m++) {
+      var w = lerp(1.05, 0.34, m / (mainPts.length - 1));
+      segments.push([mainPts[m], mainPts[m + 1], w]);
+    }
+
+    // Fine realistic jagged secondary forks
+    var forks = [
+      [mainPts[2], new THREE.Vector3(24, 176, -8), new THREE.Vector3(38, 152, -12), new THREE.Vector3(48, 132, -8)],
+      [mainPts[3], new THREE.Vector3(-34, 156, 10), new THREE.Vector3(-52, 132, 14), new THREE.Vector3(-64, 110, 10)],
+      [mainPts[5], new THREE.Vector3(-42, 112, 12), new THREE.Vector3(-58, 86, 16), new THREE.Vector3(-66, 66, 12)],
+      [mainPts[6], new THREE.Vector3(14, 92, -10), new THREE.Vector3(28, 68, -12)],
+      [mainPts[8], new THREE.Vector3(-36, 48, 8), new THREE.Vector3(-46, 26, 10)]
+    ];
+    for (var fk = 0; fk < forks.length; fk++) {
+      var fPts = forks[fk];
+      for (var fi = 0; fi < fPts.length - 1; fi++) {
+        segments.push([fPts[fi], fPts[fi + 1], lerp(0.55, 0.18, fi / (fPts.length - 1))]);
+      }
+    }
+
+    buildBoltMesh(segments, coreMat, glowMat);
+
+    // Bright cloud-top origin discharge halo
+    var flashHaloTex = createLightHaloTexture('#ffffff', 'rgba(138, 206, 255, 0.85)');
+    var flashHaloMat = new THREE.SpriteMaterial({
+      map: flashHaloTex,
+      color: 0xaad8ff,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false
+    });
+    var topFlash = new THREE.Sprite(flashHaloMat);
+    topFlash.position.set(0, 236, 0);
+    topFlash.scale.set(165, 95, 1);
+    group.add(topFlash);
+
+    return {
+      group: group,
+      coreMat: coreMat,
+      glowMat: glowMat,
+      flashHaloMat: flashHaloMat
+    };
+  }
+
   function buildStormFrontVisuals() {
-    var dropCount = 380;
+    var dropCount = 680;
     var positions = new Float32Array(dropCount * 2 * 3);
     var offsets = [];
     var rng = mulberry32(77319);
@@ -1422,15 +1564,15 @@
         x: (rng() - 0.5) * 140,
         y: (rng() - 0.5) * 76,
         z: (rng() - 0.5) * 140,
-        len: 3.6 + rng() * 4.0,
-        speed: 46 + rng() * 26
+        len: 5.5 + rng() * 5.0,
+        speed: 54 + rng() * 28
       });
     }
 
     var geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     var mat = new THREE.LineBasicMaterial({
-      color: 0xd0ecff,
+      color: 0xd4e8f8,
       transparent: true,
       opacity: 0.0,
       blending: THREE.AdditiveBlending,
@@ -1440,9 +1582,12 @@
     var rainMesh = new THREE.LineSegments(geo, mat);
     rainMesh.frustumCulled = false;
 
+    var lightningBolt = createForkedLightningBolt();
+
     return {
       rainMesh: rainMesh,
       rainMat: mat,
+      lightningBolt: lightningBolt,
       offsets: offsets,
       dropCount: dropCount,
       lightningIntensity: 0,
@@ -1663,18 +1808,18 @@
     sock.root.position.set(cfg.x + cfg.width * 0.5 + 11, cfg.y, cfg.zStart - 34);
     group.add(sock.root);
 
-    // Alpine timber station / hangar beside the strip
+    // Alpine timber station / lodge beside the strip (clear of victory camera right margin)
     var hutGroup = new THREE.Group();
     var hutBody = new THREE.Mesh(
       new THREE.BoxGeometry(16, 6.2, 22),
-      new THREE.MeshStandardMaterial({ color: isSummit ? 0xd9dee8 : 0x7d4c32, roughness: 0.85 })
+      new THREE.MeshStandardMaterial({ color: isSummit ? 0x624230 : 0x7d4c32, roughness: 0.88 })
     );
     hutBody.position.y = 3.1;
     hutGroup.add(hutBody);
 
     var roof = new THREE.Mesh(
       new THREE.ConeGeometry(14.5, 4.2, 4),
-      new THREE.MeshStandardMaterial({ color: isSummit ? 0xb82b34 : 0x354252, roughness: 0.78 })
+      new THREE.MeshStandardMaterial({ color: isSummit ? 0x2f3b4a : 0x354252, roughness: 0.80 })
     );
     roof.rotation.y = Math.PI / 4;
     roof.scale.set(1.0, 1.0, 1.32);
@@ -1687,7 +1832,11 @@
     win.position.set(-8.08, 3.6, 0);
     hutGroup.add(win);
 
-    hutGroup.position.set(cfg.x + cfg.width * 0.5 + 24, cfg.y, midZ + 45);
+    hutGroup.position.set(
+      cfg.x + cfg.width * 0.5 + (isSummit ? 56 : 24),
+      cfg.y,
+      midZ + (isSummit ? 130 : 45)
+    );
     group.add(hutGroup);
 
     // Beacon tower with glowing halo orb
@@ -1780,7 +1929,11 @@
   // ------------------------------------------------------------------------
   SS.createTerrain = function (scene) {
     var fogColorBase = new THREE.Color(0x412248);
-    var fogColorStorm = new THREE.Color(0x1c2036);
+    var fogColorStorm = new THREE.Color(0x28323e);
+    var sunColorFair = new THREE.Color(0xff9f40);
+    var sunColorStorm = new THREE.Color(0x88a0bc);
+    var hemiSkyFair = new THREE.Color(0x8864b4);
+    var hemiSkyStorm = new THREE.Color(0x526276);
     scene.fog = new THREE.FogExp2(fogColorBase.getHex(), 0.000072);
 
     // High-contrast Golden-Hour Lighting Rig
@@ -1791,12 +1944,11 @@
     sunLight.position.copy(KEY_LIGHT_DIR).multiplyScalar(3200);
     scene.add(sunLight);
 
-    // Warm sunset back-rim fill
     var fillLight = new THREE.DirectionalLight(0xf68a6e, 0.44);
     fillLight.position.set(1600, 950, 1900);
     scene.add(fillLight);
 
-    var lightningLight = new THREE.DirectionalLight(0xc8dcff, 0.0);
+    var lightningLight = new THREE.DirectionalLight(0xc8e0ff, 0.0);
     lightningLight.position.set(400, 2200, -1800);
     scene.add(lightningLight);
 
@@ -1805,15 +1957,15 @@
 
     var sunSpriteMat = new THREE.SpriteMaterial({
       map: createSunGlowTexture(),
-      color: 0xffce74,
+      color: 0xffc668,
       transparent: true,
-      opacity: 0.98,
+      opacity: 0.78,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false
     });
     var sunSprite = new THREE.Sprite(sunSpriteMat);
-    sunSprite.scale.set(2600, 2600, 1);
+    sunSprite.scale.set(2200, 2200, 1);
     scene.add(sunSprite);
 
     var valleyMesh = createValleyMesh();
@@ -1833,6 +1985,7 @@
 
     var stormFront = buildStormFrontVisuals();
     scene.add(stormFront.rainMesh);
+    scene.add(stormFront.lightningBolt.group);
 
     var valleyStrip = createRunwayStructure(VALLEY_RUNWAY, false);
     scene.add(valleyStrip.group);
@@ -1876,6 +2029,18 @@
       return { lights: states, angleDeg: angleDeg, status: status, whites: whites };
     }
 
+    function triggerLightningBolt(basePos, intensity, rotY) {
+      var bolt = stormFront.lightningBolt;
+      if (!bolt) return;
+      if (basePos) bolt.group.position.copy(basePos);
+      bolt.group.rotation.y = rotY || 0;
+      stormFront.lightningIntensity = clamp(intensity !== undefined ? intensity : 1.0, 0, 1.2);
+      bolt.group.visible = stormFront.lightningIntensity > 0.05;
+      bolt.coreMat.opacity = clamp(stormFront.lightningIntensity, 0, 1);
+      bolt.glowMat.opacity = clamp(stormFront.lightningIntensity * 0.48, 0, 0.55);
+      bolt.flashHaloMat.opacity = clamp(stormFront.lightningIntensity * 0.85, 0, 0.90);
+    }
+
     function updateStormFront(dt, elapsedTime, focusPos, windX, forcedStormMix) {
       var targetStorm =
         forcedStormMix !== undefined && forcedStormMix !== null
@@ -1894,25 +2059,44 @@
       if (currentStormMix > 0.35 && forcedStormMix === undefined) {
         stormFront.lightningCooldown -= dt;
         if (stormFront.lightningCooldown <= 0) {
-          stormFront.lightningIntensity = 1.0;
-          stormFront.lightningCooldown = 5.5 + (Math.sin(elapsedTime * 3.1) * 0.5 + 0.5) * 6.5;
+          var sideSign = Math.sin(elapsedTime * 1.9) >= 0 ? 1 : -1;
+          var boltZ = (focusPos ? focusPos.z : -2800) - 340;
+          var boltX = getCanyonCenterX(boltZ) + sideSign * 115;
+          var boltY = getHeightAt(boltX, boltZ) - 10;
+          triggerLightningBolt(new THREE.Vector3(boltX, boltY, boltZ), 1.0, sideSign * 0.35);
+          stormFront.lightningCooldown = 5.0 + (Math.sin(elapsedTime * 3.1) * 0.5 + 0.5) * 6.0;
           stormFront.justFlashed = true;
         }
       }
-      stormFront.lightningIntensity = Math.max(0, stormFront.lightningIntensity - dt * 3.8);
+      if (forcedStormMix === undefined || forcedStormMix === null) {
+        stormFront.lightningIntensity = Math.max(0, stormFront.lightningIntensity - dt * 3.2);
+      }
+
+      var bolt = stormFront.lightningBolt;
+      if (bolt) {
+        var bVis = stormFront.lightningIntensity > 0.05 && currentStormMix > 0.2;
+        bolt.group.visible = bVis;
+        if (bVis) {
+          bolt.coreMat.opacity = clamp(stormFront.lightningIntensity, 0, 1);
+          bolt.glowMat.opacity = clamp(stormFront.lightningIntensity * 0.46, 0, 0.52);
+          bolt.flashHaloMat.opacity = clamp(stormFront.lightningIntensity * 0.82, 0, 0.88);
+        }
+      }
 
       sky.material.uniforms.uStormMix.value = currentStormMix;
       sky.material.uniforms.uLightning.value = stormFront.lightningIntensity;
       sky.material.uniforms.uTime.value = elapsedTime;
-      scene.fog.color.copy(fogColorBase).lerp(fogColorStorm, currentStormMix * 0.85);
-      scene.fog.density = lerp(0.000072, 0.000112, currentStormMix);
-      sunLight.intensity = lerp(2.38, 1.38, currentStormMix);
-      sunSpriteMat.opacity = lerp(0.98, 0.45, currentStormMix);
-      lightningLight.intensity = stormFront.lightningIntensity * 2.2;
+      scene.fog.color.copy(fogColorBase).lerp(fogColorStorm, smoothstep(0.05, 0.85, currentStormMix));
+      scene.fog.density = lerp(0.000072, 0.000235, currentStormMix);
+      sunLight.color.copy(sunColorFair).lerp(sunColorStorm, smoothstep(0.05, 0.85, currentStormMix));
+      sunLight.intensity = lerp(2.38, 0.72, currentStormMix);
+      hemiLight.color.copy(hemiSkyFair).lerp(hemiSkyStorm, smoothstep(0.05, 0.85, currentStormMix));
+      fillLight.intensity = lerp(0.44, 0.14, currentStormMix);
+      sunSpriteMat.opacity = lerp(0.76, 0.02, smoothstep(0.10, 0.80, currentStormMix));
+      lightningLight.intensity = stormFront.lightningIntensity * 2.4;
 
-      // Dynamically shift Storm Gorge cloud deck from airy dusk tint to brooding stormheads
       var smList = cloudBank.stormMaterials;
-      var flashAdd = stormFront.lightningIntensity * 0.45;
+      var flashAdd = stormFront.lightningIntensity * 0.42;
       var stormColMix = smoothstep(0.05, 0.65, currentStormMix);
       for (var sm = 0; sm < smList.length; sm++) {
         var entry = smList[sm];
@@ -1924,12 +2108,12 @@
       }
 
       stormFront.rainMesh.visible = currentStormMix > 0.06;
-      stormFront.rainMat.opacity = clamp(currentStormMix * 0.46, 0, 0.48);
+      stormFront.rainMat.opacity = clamp(currentStormMix * 0.66, 0, 0.68);
 
       if (stormFront.rainMesh.visible && focusPos) {
         var arr = stormFront.rainMesh.geometry.attributes.position.array;
         var offs = stormFront.offsets;
-        var windSkew = (windX || 0) * 0.16;
+        var windSkew = (windX || 0) * 0.24;
 
         for (var i = 0; i < stormFront.dropCount; i++) {
           var o = offs[i];
@@ -1947,9 +2131,9 @@
           arr[idx] = wx;
           arr[idx + 1] = wy;
           arr[idx + 2] = wz;
-          arr[idx + 3] = wx - windSkew * 0.8;
+          arr[idx + 3] = wx - windSkew * 1.05;
           arr[idx + 4] = wy + o.len;
-          arr[idx + 5] = wz - 1.6;
+          arr[idx + 5] = wz - 1.8;
         }
         stormFront.rainMesh.geometry.attributes.position.needsUpdate = true;
       }
@@ -2027,6 +2211,7 @@
       getNormalAt: getNormalAt,
       isOnRunway: isOnRunway,
       setSummitBeaconActive: setSummitBeaconActive,
+      triggerLightningBolt: triggerLightningBolt,
       updatePapiLights: updatePapiLights,
       updateStormFront: updateStormFront,
       update: update
