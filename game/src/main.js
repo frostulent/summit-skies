@@ -1,86 +1,51 @@
 /* ==========================================================================
-   SUMMIT SKIES · 缙云航线 — Main Game Loop, Camera Rig & Shot Staging
-   Initializes the Three.js r128 WebGLRenderer (sRGBEncoding + ACES filmic
-   tone mapping), binds keyboard & mouse controls, orchestrates all flight
-   subsystems (physics, 12-ring course, 3 named legs, holographic Ghost Rival
-   KESTREL-02, living alpine world, airshow smoke/lens-flare/fireworks VFX,
-   PAPI glide-slope, riveted cockpit + tactical minimap HUD, WebAudio synth),
-   and stages deterministic ?shot=cover|cockpit|valley|victory renders.
+   SUMMIT SKIES · 缙云航线 — Main Game Loop, Camera Rig, Leg Select & Refits
+   Initializes Three.js r128 WebGLRenderer (sRGB + ACES filmic tone mapping),
+   hydrates the title loadout from SS.MANIFEST, wires keyboard/mouse controls,
+   orchestrates all flight subsystems (physics, 12-ring course, 3 named legs
+   & 3 weather fronts, 9 airframe refits via 7/8/9 or click, Leg Select on
+   4/5/6, 3-tier Ghost Rival KESTREL, 12 flight feats + localStorage records,
+   living alpine world, VFX, 4-light PAPI, cockpit HUD, and WebAudio synth).
    ========================================================================== */
 
 (function () {
   'use strict';
 
   var SS = (window.SS = window.SS || {});
-
-  var TIME_LIMIT_SECONDS = 240; // 4-minute sortie limit
-
-  function clamp(v, lo, hi) {
-    return v < lo ? lo : v > hi ? hi : v;
-  }
+  var clamp = SS.util.clamp;
+  var TIME_LIMIT_SECONDS = SS.MANIFEST.TITLE.timeLimitSec;
 
   function getShotModeFromURL() {
     try {
-      var params = new URLSearchParams(window.location.search);
-      var shot = (params.get('shot') || '').toLowerCase();
-      if (shot === 'cover' || shot === 'cockpit' || shot === 'valley' || shot === 'victory') {
-        return shot;
-      }
-    } catch (err) {
-      // Ignore query parsing failure on unusual file:// wrappers
-    }
+      var shot = (new URLSearchParams(window.location.search).get('shot') || '').toLowerCase();
+      if (shot === 'cover' || shot === 'cockpit' || shot === 'title' || shot === 'valley' || shot === 'victory') return shot;
+    } catch (err) { /* ignore unusual file:// wrappers */ }
     return null;
   }
 
   function computeGrade(score, elapsedSeconds, starsCollected, totalStars, landingRating) {
-    var gradePts = 0;
-    if (score >= 12000) gradePts += 4;
-    else if (score >= 9500) gradePts += 3;
-    else if (score >= 7200) gradePts += 2;
-    else gradePts += 1;
-
-    if (elapsedSeconds <= 145) gradePts += 2;
-    else if (elapsedSeconds <= 190) gradePts += 1;
-
-    if (landingRating === 'BUTTER TOUCHDOWN') gradePts += 2;
-    else if (landingRating === 'SMOOTH LANDING') gradePts += 1;
-
-    if (starsCollected >= Math.floor(totalStars * 0.50)) gradePts += 1;
-
-    if (gradePts >= 8) return 'S';
-    if (gradePts >= 6) return 'A';
-    if (gradePts >= 4) return 'B';
-    return 'C';
+    var pts = score >= 12000 ? 4 : score >= 9500 ? 3 : score >= 7200 ? 2 : 1;
+    pts += elapsedSeconds <= 145 ? 2 : elapsedSeconds <= 190 ? 1 : 0;
+    pts += landingRating === 'BUTTER TOUCHDOWN' ? 2 : landingRating === 'SMOOTH LANDING' ? 1 : 0;
+    if (starsCollected >= Math.floor(totalStars * 0.50)) pts += 1;
+    return pts >= 8 ? 'S' : pts >= 6 ? 'A' : pts >= 4 ? 'B' : 'C';
   }
 
-  // ------------------------------------------------------------------------
-  // Bootstrap Application
-  // ------------------------------------------------------------------------
   function init() {
     var viewport = document.getElementById('viewport');
     var shotMode = getShotModeFromURL();
 
-    var renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'high-performance',
-      preserveDrawingBuffer: !!shotMode
-    });
+    var renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: !!shotMode });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 0.98;
     viewport.appendChild(renderer.domElement);
 
     var scene = new THREE.Scene();
-    var camera = new THREE.PerspectiveCamera(
-      60,
-      window.innerWidth / window.innerHeight,
-      0.4,
-      15000
-    );
+    var camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.4, 15000);
 
-    // ---- Instantiate Game Subsystems ----
     var audio = SS.createAudio();
     var terrain = SS.createTerrain(scene);
     var aircraft = SS.createAircraft(scene);
@@ -89,42 +54,104 @@
     var worldLife = SS.createWorldLife(scene, terrain);
     var effects = SS.createEffects(scene, terrain);
     var rival = SS.createGhostRival(scene, terrain, course);
+    var feats = SS.createFeatsTracker();
+    var records = SS.createRecordsStore();
     var hud = SS.createHUD(course.TOTAL_STARS);
 
     var gameState = {
-      mode: 'title',       // 'title' | 'playing' | 'pause' | 'victory' | 'defeat'
-      cameraMode: 'chase', // 'chase' | 'cockpit'
-      score: 0,
-      timeRemaining: TIME_LIMIT_SECONDS,
-      elapsedFlight: 0,
-      worldTime: 0,
-      currentLegId: 1,
+      mode: 'title', cameraMode: 'chase', selectedTier: 'ace', selectedLivery: 'scarlet',
+      selectedTitleRefit: 'light_frame', activeRefits: [], pendingRefitLeg: 0, offeredRefitLegs: {},
+      refitMods: {}, startLegId: 1, isPractice: false, score: 0, timeRemaining: TIME_LIMIT_SECONDS,
+      elapsedFlight: 0, worldTime: 0, currentLegId: 1,
+      lastPapiInfo: { lights: [true, true, false, false], angleDeg: 4.8, whites: 2 },
       shotFrozen: !!shotMode
     };
 
-    var input = {
-      pitchUp: false,
-      pitchDown: false,
-      rollLeft: false,
-      rollRight: false,
-      throttleUp: false,
-      brake: false,
-      mouseX: 0,
-      mouseY: 0,
-      mouseActive: false
-    };
+    hud.initFromManifest(SS.MANIFEST, records.getAll(), feats.getListWithStatus(true), feats.getLifetimeCount());
 
-    var camPosSmooth = new THREE.Vector3();
-    var camLookSmooth = new THREE.Vector3();
-    var camUpSmooth = new THREE.Vector3(0, 1, 0);
-    var camInitialized = false;
+    function getRefitsForLeg(legId) {
+      return (SS.MANIFEST.REFITS || []).filter(function (r) { return r.leg === legId; });
+    }
+    function getRefitById(refitId) {
+      var list = SS.MANIFEST.REFITS || [];
+      for (var i = 0; i < list.length; i++) if (list[i].id === refitId) return list[i];
+      return list[0] || null;
+    }
+    function applyCombinedRefitMods() {
+      var c = { accelMult: 1, maxSpeedBonus: 0, fuelBurnMult: 1, gustResist: 0, stallDelta: 0, rollAuthBonus: 0, thermalLiftMult: 1, brakeMult: 1, landingForgive: 1, starFuelBonus: 0, ringScoreBonus: 0 };
+      var multK = ['accelMult', 'fuelBurnMult', 'thermalLiftMult', 'brakeMult', 'landingForgive'];
+      var addK = ['maxSpeedBonus', 'stallDelta', 'rollAuthBonus', 'starFuelBonus', 'ringScoreBonus'];
+      for (var i = 0; i < gameState.activeRefits.length; i++) {
+        var m = gameState.activeRefits[i].mods || {};
+        for (var j = 0; j < multK.length; j++) if (m[multK[j]]) c[multK[j]] *= m[multK[j]];
+        for (var k = 0; k < addK.length; k++) if (m[addK[k]]) c[addK[k]] += m[addK[k]];
+        if (m.gustResist) c.gustResist = 1 - (1 - c.gustResist) * (1 - m.gustResist);
+      }
+      gameState.refitMods = c;
+      physics.setRefitModifiers(c);
+    }
+    function selectTitleRefit(refitId) {
+      var rf = getRefitById(refitId);
+      if (!rf || rf.leg !== 1) rf = getRefitsForLeg(1)[0];
+      if (!rf) return null;
+      gameState.selectedTitleRefit = rf.id;
+      hud.setTitleRefitDisplay(rf);
+      return rf;
+    }
+    function equipRefit(refitId, silent) {
+      var rf = getRefitById(refitId);
+      if (!rf) return null;
+      gameState.activeRefits = gameState.activeRefits.filter(function (r) { return r.leg !== rf.leg; });
+      gameState.activeRefits.push(rf);
+      gameState.activeRefits.sort(function (a, b) { return a.leg - b.leg; });
+      applyCombinedRefitMods();
+      if (!silent && rf.mods && rf.mods.instantFuel) physics.addFuel(rf.mods.instantFuel);
+      if (gameState.pendingRefitLeg === rf.leg) { gameState.pendingRefitLeg = 0; hud.setRefitOffer(0, null); }
+      hud.setActiveRefits(gameState.activeRefits);
+      if (!silent) { audio.playRefitSelect(); hud.pushToast('⚙ REFIT · ' + rf.name + ' (' + rf.stat + ')', 'star'); }
+      return rf;
+    }
+    function openRefitOffer(legId) {
+      if (legId < 2 || gameState.offeredRefitLegs[legId]) return;
+      var choices = getRefitsForLeg(legId);
+      if (!choices.length) return;
+      gameState.offeredRefitLegs[legId] = true; gameState.pendingRefitLeg = legId;
+      hud.setRefitOffer(legId, choices); audio.playRefitPrompt();
+    }
 
-    var tmpOffset = new THREE.Vector3();
-    var tmpTarget = new THREE.Vector3();
-    var tmpUp = new THREE.Vector3();
-    var tmpForward = new THREE.Vector3();
-    var tmpNozzle = new THREE.Vector3();
-    var tmpSide = new THREE.Vector3();
+    function selectRivalTier(tierId) {
+      var tier = rival.setTier(tierId);
+      gameState.selectedTier = tier.id;
+      hud.setTierDisplay(tier);
+      return tier;
+    }
+
+    function selectAircraftLivery(liveryId) {
+      var liv = aircraft.setLivery(liveryId);
+      gameState.selectedLivery = liv.id;
+      hud.setLiveryDisplay(liv);
+      return liv;
+    }
+
+    function handleNewFeats(list, silent) {
+      if (!list || !list.length) return;
+      for (var i = 0; i < list.length; i++) {
+        gameState.score += list[i].bonus;
+        if (!silent) { audio.playFeatUnlock(); hud.pushFeatToast(list[i]); }
+      }
+      hud.renderTitleFeats(feats.getListWithStatus(true), feats.getLifetimeCount());
+    }
+
+    function scaledPoints(basePts) { return Math.round(basePts * rival.getScoreMultiplier()); }
+
+    selectRivalTier(gameState.selectedTier);
+    selectAircraftLivery(gameState.selectedLivery);
+    selectTitleRefit(gameState.selectedTitleRefit);
+
+    var input = { pitchUp: false, pitchDown: false, rollLeft: false, rollRight: false, throttleUp: false, brake: false, mouseX: 0, mouseY: 0, mouseActive: false };
+    var camPosSmooth = new THREE.Vector3(), camLookSmooth = new THREE.Vector3(), camUpSmooth = new THREE.Vector3(0, 1, 0), camInitialized = false;
+    var tmpOffset = new THREE.Vector3(), tmpTarget = new THREE.Vector3(), tmpUp = new THREE.Vector3();
+    var tmpForward = new THREE.Vector3(), tmpNozzle = new THREE.Vector3(), tmpSide = new THREE.Vector3();
 
     function applyCameraMode(mode) {
       gameState.cameraMode = mode;
@@ -137,56 +164,39 @@
 
     function updateFlightCamera(dt, snap) {
       var st = physics.state;
-      var isCockpit = gameState.cameraMode === 'cockpit';
-
-      if (isCockpit) {
-        tmpOffset.set(0, 0.90, -0.78).applyQuaternion(st.quaternion);
+      if (gameState.cameraMode === 'cockpit') {
+        tmpOffset.set(0, 1.04, -0.82).applyQuaternion(st.quaternion);
         camera.position.copy(st.position).add(tmpOffset);
-
-        tmpForward.set(0, -0.02, -1).applyQuaternion(st.quaternion);
+        tmpForward.set(0, -0.025, -1).applyQuaternion(st.quaternion);
         tmpTarget.copy(camera.position).addScaledVector(tmpForward, 140);
         tmpUp.set(0, 1, 0).applyQuaternion(st.quaternion);
-
         if ((st.isStalling || st.inStorm) && !gameState.shotFrozen) {
           var j = st.isStalling ? 0.04 : 0.012;
           camera.position.x += Math.sin(gameState.worldTime * 47) * j;
           camera.position.y += Math.cos(gameState.worldTime * 41) * j;
         }
-
         camera.up.copy(tmpUp);
         camera.lookAt(tmpTarget);
         return;
       }
 
-      var speedStretch = clamp((st.speed - 35) / 50, 0, 1) * 2.5;
-      tmpOffset.set(0, 4.35, 15.2 + speedStretch).applyQuaternion(st.quaternion);
+      tmpOffset.set(0, 4.35, 15.2 + clamp((st.speed - 35) / 50, 0, 1) * 2.5).applyQuaternion(st.quaternion);
       var desiredPos = tmpTarget.copy(st.position).add(tmpOffset);
-
       var camGroundY = terrain.getHeightAt(desiredPos.x, desiredPos.z);
-      if (desiredPos.y < camGroundY + 3.2) {
-        desiredPos.y = camGroundY + 3.2;
-      }
+      if (desiredPos.y < camGroundY + 3.2) desiredPos.y = camGroundY + 3.2;
 
       tmpForward.set(0, 0.06, -1).applyQuaternion(st.quaternion);
       var desiredLook = new THREE.Vector3().copy(st.position).addScaledVector(tmpForward, 42);
-
       var bankTilt = st.roll * 0.52;
-      var desiredUp = new THREE.Vector3(-Math.sin(bankTilt), Math.cos(bankTilt), 0);
-      desiredUp.applyAxisAngle(new THREE.Vector3(0, 1, 0), st.yaw);
+      var desiredUp = new THREE.Vector3(-Math.sin(bankTilt), Math.cos(bankTilt), 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), st.yaw);
 
       if (snap || !camInitialized) {
-        camPosSmooth.copy(desiredPos);
-        camLookSmooth.copy(desiredLook);
-        camUpSmooth.copy(desiredUp);
-        camInitialized = true;
+        camPosSmooth.copy(desiredPos); camLookSmooth.copy(desiredLook); camUpSmooth.copy(desiredUp); camInitialized = true;
       } else {
-        var posAlpha = 1 - Math.exp(-dt * 7.8);
-        var lookAlpha = 1 - Math.exp(-dt * 11.5);
-        camPosSmooth.lerp(desiredPos, posAlpha);
-        camLookSmooth.lerp(desiredLook, lookAlpha);
+        camPosSmooth.lerp(desiredPos, 1 - Math.exp(-dt * 7.8));
+        camLookSmooth.lerp(desiredLook, 1 - Math.exp(-dt * 11.5));
         camUpSmooth.lerp(desiredUp, 1 - Math.exp(-dt * 6.5)).normalize();
       }
-
       camera.position.copy(camPosSmooth);
       if (st.isStalling && !gameState.shotFrozen) {
         camera.position.x += Math.sin(gameState.worldTime * 39) * 0.14;
@@ -196,32 +206,18 @@
       camera.lookAt(camLookSmooth);
     }
 
-    function updateTitleCamera(elapsedTime) {
-      // Sweeping golden-hour canyon flyover overlooking river, balloons, Jinyun Hamlet & sunset peaks
-      var sweepZ = -1040 - Math.sin(elapsedTime * 0.12) * 120;
-      var cx = terrain.getCanyonCenterX(sweepZ);
-      var camX = cx + Math.sin(elapsedTime * 0.18) * 65 - 35;
-      var camY = terrain.getCanyonFloorElevation(sweepZ) + 178 + Math.sin(elapsedTime * 0.28) * 8;
-
-      camera.position.set(camX, camY, sweepZ + 170);
+    function updateTitleCamera(t) {
+      var sweepZ = -1040 - Math.sin(t * 0.12) * 120;
+      camera.position.set(terrain.getCanyonCenterX(sweepZ) + Math.sin(t * 0.18) * 65 - 35, terrain.getCanyonFloorElevation(sweepZ) + 178 + Math.sin(t * 0.28) * 8, sweepZ + 170);
       camera.up.set(0, 1, 0);
-      camera.lookAt(
-        terrain.getCanyonCenterX(sweepZ - 760),
-        terrain.getCanyonFloorElevation(sweepZ - 760) + 138,
-        sweepZ - 760
-      );
+      camera.lookAt(terrain.getCanyonCenterX(sweepZ - 760), terrain.getCanyonFloorElevation(sweepZ - 760) + 138, sweepZ - 760);
     }
 
-    function updateVictoryCamera(elapsedTime) {
-      var st = physics.state;
-      var sway = Math.sin(elapsedTime * 0.26) * 1.0;
-      camera.position.set(
-        st.position.x + 15.6 + sway,
-        st.position.y + 3.9,
-        st.position.z + 17.6
-      );
+    function updateVictoryCamera(t) {
+      var p = physics.state.position;
+      camera.position.set(p.x + 21.0 + Math.sin(t * 0.26) * 0.8, p.y + 4.9, p.z + 23.8);
       camera.up.set(0, 1, 0);
-      camera.lookAt(st.position.x + 5.8, st.position.y + 3.6, st.position.z - 34.0);
+      camera.lookAt(p.x + 10.6, p.y + 4.6, p.z - 28.0);
     }
 
     function syncAircraftMesh() {
@@ -229,65 +225,134 @@
       aircraft.root.quaternion.copy(physics.state.quaternion);
     }
 
-    // ---- Sortie Start / Restart / Victory / Defeat ----
-    function startSortie() {
+    function getLegConfig(legId) {
+      var legs = SS.MANIFEST.LEGS;
+      for (var i = 0; i < legs.length; i++) if (legs[i].id === legId) return legs[i];
+      return legs[0];
+    }
+
+    // ---- Full Sortie & Leg Select Practice Start (Keys 4 / 5 / 6) ----
+    function startSortie(legId) {
+      var targetLeg = getLegConfig(legId || 1);
       var wasFrozen = gameState.shotFrozen;
       audio.unlock();
+      hud.setTitleDocked(false);
       gameState.shotFrozen = false;
       gameState.mode = 'playing';
+      gameState.startLegId = targetLeg.id;
+      gameState.isPractice = !!targetLeg.airStart;
       gameState.score = 0;
       gameState.timeRemaining = TIME_LIMIT_SECONDS;
       gameState.elapsedFlight = 0;
-      gameState.currentLegId = 1;
+      gameState.currentLegId = targetLeg.id;
+      gameState.activeRefits = [];
+      gameState.pendingRefitLeg = 0;
+      gameState.offeredRefitLegs = { 1: true };
 
-      course.reset();
-      physics.resetToValleyStrip(0.78);
-      syncAircraftMesh();
-      aircraft.resetTrails();
-      effects.resetAll(aircraft.getSmokeNozzleWorldPos(tmpNozzle));
-      rival.reset();
+      feats.reset();
+      selectRivalTier(gameState.selectedTier);
+      selectAircraftLivery(gameState.selectedLivery);
+      hud.setRefitOffer(0, null);
+      equipRefit(gameState.selectedTitleRefit, true);
+
+      if (targetLeg.airStart) {
+        var entryRing = course.rings[targetLeg.startRingIndex];
+        var startPos = entryRing.position.clone().addScaledVector(entryRing.normal.clone().negate(), targetLeg.approachDist || 175);
+        startPos.y = Math.max(startPos.y + 4, terrain.getHeightAt(startPos.x, startPos.z) + 46);
+        course.setProgress(targetLeg.startRingIndex, targetLeg.startStars || 0, 0);
+        physics.setPose({
+          x: startPos.x, y: startPos.y, z: startPos.z, yaw: entryRing.yaw, pitch: 0.02, roll: 0,
+          speed: targetLeg.startSpeed || 60, throttle: targetLeg.startThrottle || 0.84, fuel: targetLeg.startFuel || 78,
+          inStorm: !!targetLeg.storm, stormIntensity: targetLeg.storm ? 0.65 : 0, gustsEnabled: true
+        });
+        syncAircraftMesh();
+        aircraft.seedTrails(0, 0.55, 11.0);
+        effects.resetAll(aircraft.getSmokeNozzleWorldPos(tmpNozzle));
+        rival.setCourseState(targetLeg.rivalProgress || 0.35, -0.5, 0, null, physics.state.position);
+      } else {
+        course.reset();
+        physics.resetToValleyStrip(0.78);
+        syncAircraftMesh();
+        aircraft.resetTrails();
+        effects.resetAll(aircraft.getSmokeNozzleWorldPos(tmpNozzle));
+        rival.reset(0);
+      }
+
       applyCameraMode('chase');
       camInitialized = false;
       updateFlightCamera(0.016, true);
-
+      camera.updateMatrixWorld(true);
+      var curTier = rival.getTier();
       hud.clearToasts();
       hud.setModeScreen('playing');
-      hud.pushToast('LEG 1 · VALLEY RUN — RACE KESTREL-02 TO THE SUMMIT!');
-      if (wasFrozen) {
-        lastTimestamp = performance.now();
-        requestAnimationFrame(frame);
-      }
+      hud.update({
+        state: physics.state, camera: camera, course: course, terrain: terrain, rival: rival, feats: feats,
+        papiInfo: terrain.updatePapiLights(physics.state.position), smokeMode: effects.airshowSmoke.getMode(),
+        score: gameState.score, timeRemaining: gameState.timeRemaining, worldTime: gameState.worldTime,
+        isCockpit: false, width: window.innerWidth, height: window.innerHeight
+      });
+      hud.pushToast(
+        targetLeg.airStart
+          ? targetLeg.code + ' PRACTICE · ' + targetLeg.name + ' · ' + targetLeg.frontIcon + ' ' + targetLeg.frontName
+          : 'LEG 1 · VALLEY RUN · ' + targetLeg.frontIcon + ' ' + targetLeg.frontName + ' — RACE ' + curTier.callsign,
+        targetLeg.airStart ? 'star' : ''
+      );
+      if (targetLeg.id >= 2) openRefitOffer(targetLeg.id);
+      if (wasFrozen) { lastTimestamp = performance.now(); requestAnimationFrame(frame); }
+    }
+
+    function returnToTitle() {
+      var wasFrozen = gameState.shotFrozen;
+      gameState.shotFrozen = false;
+      gameState.mode = 'title';
+      hud.setTitleDocked(false);
+      hud.clearToasts();
+      gameState.pendingRefitLeg = 0;
+      hud.setRefitOffer(0, null);
+      hud.updateTierRecords(records.getAll());
+      hud.renderTitleFeats(feats.getListWithStatus(true), feats.getLifetimeCount());
+      applyCameraMode('chase');
+      physics.resetToValleyStrip(0.22);
+      syncAircraftMesh();
+      course.reset();
+      rival.setCourseState(0.24, 0, -0.22);
+      hud.setModeScreen('title');
+      updateTitleCamera(gameState.worldTime);
+      if (wasFrozen) { lastTimestamp = performance.now(); requestAnimationFrame(frame); }
     }
 
     function triggerVictory(landingReport) {
       gameState.mode = 'victory';
-      var timeBonus = Math.round(gameState.timeRemaining * 15);
-      var rivalDelta = gameState.elapsedFlight - rival.PAR_SORTIE_SECONDS;
-      var rivalBonus = rivalDelta <= 0 ? 800 : 0;
-      var totalScore = gameState.score + landingReport.bonus + timeBonus + rivalBonus;
-      gameState.score = totalScore;
+      var tier = rival.getTier(), liv = aircraft.getLivery();
+      var rivalDelta = gameState.elapsedFlight - rival.getParSeconds();
+      gameState.score += scaledPoints(landingReport.bonus) + scaledPoints(gameState.timeRemaining * 15) + (rivalDelta <= 0 ? scaledPoints(800) : 0);
 
-      var grade = computeGrade(
-        totalScore,
-        gameState.elapsedFlight,
-        course.getStarsCollected(),
-        course.TOTAL_STARS,
-        landingReport.rating
-      );
+      handleNewFeats(feats.onVictoryPreGrade({
+        rivalDelta: rivalDelta, ringsCleared: course.getRingsCleared(),
+        papiWhites: gameState.lastPapiInfo ? gameState.lastPapiInfo.whites : 2,
+        landingRating: landingReport.rating, touchdownKmh: landingReport.speedKmh,
+        touchdownSink: landingReport.sinkRate, headingErr: landingReport.headingErr || 0, fuelPct: physics.state.fuel
+      }), true);
+
+      var grade = computeGrade(gameState.score, gameState.elapsedFlight, course.getStarsCollected(), course.TOTAL_STARS, landingReport.rating);
+      handleNewFeats(feats.onVictoryGrade(grade), true);
+
+      var recRes = records.recordVictory(tier.id, gameState.score, gameState.elapsedFlight, grade, gameState.isPractice);
+      hud.updateTierRecords(records.getAll());
+      hud.renderTitleFeats(feats.getListWithStatus(true), feats.getLifetimeCount());
 
       rival.setVisible(false);
+      gameState.pendingRefitLeg = 0;
+      hud.setRefitOffer(0, null);
       hud.populateVictory({
-        grade: grade,
-        landingRating: landingReport.rating,
-        elapsedSeconds: gameState.elapsedFlight,
-        ringsCleared: course.getRingsCleared(),
-        maxCombo: course.getMaxCombo(),
-        rivalDelta: rivalDelta,
-        starsCollected: course.getStarsCollected(),
-        totalStars: course.TOTAL_STARS,
-        touchdownKmh: landingReport.speedKmh,
-        touchdownSink: landingReport.sinkRate,
-        score: totalScore
+        grade: grade, landingRating: landingReport.rating, elapsedSeconds: gameState.elapsedFlight,
+        ringsCleared: course.getRingsCleared(), maxCombo: course.getMaxCombo(), rivalDelta: rivalDelta,
+        tierLabel: tier.label, tierMult: tier.scoreMult, liveryName: liv.name,
+        starsCollected: course.getStarsCollected(), totalStars: course.TOTAL_STARS,
+        touchdownKmh: landingReport.speedKmh, touchdownSink: landingReport.sinkRate,
+        score: gameState.score, isPractice: gameState.isPractice,
+        isNewRecord: recRes.isNewRecord, tierRecord: recRes.tierRecord,
+        featsList: feats.getListWithStatus(false), refitsTaken: gameState.activeRefits.slice()
       });
       hud.setModeScreen('victory');
       audio.playVictoryFanfare();
@@ -295,342 +360,50 @@
 
     function triggerDefeat(cause, detail) {
       gameState.mode = 'defeat';
+      gameState.pendingRefitLeg = 0;
+      hud.setRefitOffer(0, null);
       hud.populateDefeat({
-        cause: cause,
-        detail: detail,
-        ringsCleared: course.getRingsCleared(),
-        starsCollected: course.getStarsCollected(),
-        elapsedSeconds: gameState.elapsedFlight,
-        score: gameState.score
+        cause: cause, detail: detail, ringsCleared: course.getRingsCleared(),
+        featsUnlocked: feats.getUnlockedCount(), starsCollected: course.getStarsCollected(),
+        elapsedSeconds: gameState.elapsedFlight, score: gameState.score
       });
       hud.setModeScreen('defeat');
       audio.playCrash();
     }
 
     function togglePause() {
-      if (gameState.mode === 'playing') {
-        gameState.mode = 'pause';
-        hud.setModeScreen('pause');
-      } else if (gameState.mode === 'pause') {
-        gameState.mode = 'playing';
-        hud.setModeScreen('playing');
-      }
+      if (gameState.mode === 'playing') { gameState.mode = 'pause'; hud.setModeScreen('pause'); }
+      else if (gameState.mode === 'pause') { gameState.mode = 'playing'; hud.setModeScreen('playing'); }
     }
 
-    // ======================================================================
-    // Deterministic Screenshot Staging (?shot=cover|cockpit|valley|victory)
-    // ======================================================================
-    function setupScreenshotPose(mode) {
-      gameState.shotFrozen = true;
-      gameState.worldTime = 14.5;
-      var forcedStorm = 0.0;
+    // ---- Keyboard, Mouse & Loadout Listeners ----
+    var KEY_MAP = { KeyW: 'pitchDown', ArrowUp: 'pitchDown', KeyS: 'pitchUp', ArrowDown: 'pitchUp', KeyA: 'rollLeft', ArrowLeft: 'rollLeft', KeyD: 'rollRight', ArrowRight: 'rollRight', ShiftLeft: 'throttleUp', ShiftRight: 'throttleUp', Space: 'brake' };
+    var TIER_KEYS = { Digit1: 'rookie', Numpad1: 'rookie', Digit2: 'ace', Numpad2: 'ace', Digit3: 'legend', Numpad3: 'legend' };
+    var LEG_KEYS = { Digit4: 1, Numpad4: 1, Digit5: 2, Numpad5: 2, Digit6: 3, Numpad6: 3 };
+    var REFIT_KEYS = { Digit7: 0, Numpad7: 0, Digit8: 1, Numpad8: 1, Digit9: 2, Numpad9: 2 };
 
-      if (mode === 'cover') {
-        // POSTER-GRADE HERO COVER:
-        // Large, bold crimson/cream/gold hero aircraft banking dynamically in lower-center,
-        // sweeping crimson-gold airshow smoke + wingtip vapor, glowing molten-gold Ring 4
-        // dead ahead, cyan holographic Ghost Rival banking out the far side of the ring,
-        // volumetric sunset god-rays + lens flare, twinkling Upper Bend village lights,
-        // glowing hot-air balloons, cliff waterfall, V-bird flock, crisp pine slopes,
-        // and clean golden dusk sky with ZERO dark cloud smudge!
-        course.setProgressForShot(3, 9, 3);
-        var ring = course.rings[3]; // Ring 4 (z = -1810)
-        var backDir = ring.normal.clone().negate();
-        var rightDir = new THREE.Vector3().crossVectors(ring.normal, new THREE.Vector3(0, 1, 0)).normalize();
-
-        var planePos = ring.position
-          .clone()
-          .addScaledVector(backDir, 84)
-          .addScaledVector(rightDir, 0.2);
-        planePos.y -= 5.8;
-
-        physics.setPose({
-          x: planePos.x,
-          y: planePos.y,
-          z: planePos.z,
-          yaw: ring.yaw + 0.055,
-          pitch: 0.075,
-          roll: -0.35,
-          speed: 62.5, // ~225 km/h
-          throttle: 0.88,
-          fuel: 86,
-          verticalSpeed: 3.8,
-          windX: 3.2,
-          windZ: 0.9,
-          windDirDeg: 268,
-          windKnots: 6,
-          gustsEnabled: false,
-          inStorm: false
-        });
-
-        gameState.mode = 'playing';
-        gameState.score = 5850;
-        gameState.timeRemaining = 178; // 02:58
-        gameState.elapsedFlight = 62;
-        forcedStorm = 0.0;
-
-        syncAircraftMesh();
-        aircraft.seedTrailsForShot(-0.35, 0.88);
-        var camBack = new THREE.Vector3(0, 0, 1).applyQuaternion(physics.state.quaternion);
-        var camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(physics.state.quaternion);
-        effects.airshowSmoke.seedForShot(
-          aircraft.getSmokeNozzleWorldPos(tmpNozzle),
-          camBack,
-          camRight,
-          -0.46,
-          1,
-          0.95
-        );
-
-        // Stage Ghost Rival visibly banking right through/beyond Ring 4 with cyan twin trails!
-        rival.setPoseForShot(0.326, -1.4, -0.36);
-
-        applyCameraMode('chase');
-        camera.fov = 55;
-        camera.updateProjectionMatrix();
-
-        // Poster-grade 3/4 hero chase framing: entire plane clear of bottom/right HUD panels,
-        // golden ring dead ahead, sweeping crimson-gold smoke & wingtip vapor trailing lower-left!
-        camera.position
-          .copy(planePos)
-          .addScaledVector(camBack, 16.4)
-          .addScaledVector(camRight, -3.2);
-        camera.position.y += 4.3;
-
-        var lookPt = ring.position.clone().addScaledVector(rightDir, -1.8);
-        lookPt.y += 3.2;
-        camera.up.set(-Math.sin(-0.08), Math.cos(-0.08), 0);
-        camera.lookAt(lookPt);
-
-        hud.setModeScreen('playing');
-      } else if (mode === 'cockpit') {
-        // LEG 2 STORM GORGE RIVETED COCKPIT:
-        // Riveted gunmetal 5-gauge dashboard + backlit annunciators + anchored 3D pillars
-        // + clean translucent prop blur disc + storm canopy raindrops on windshield glass,
-        // slanted rain streaks, brooding gorge, glowing Ring 6 & cyan Ghost Rival ahead!
-        course.setProgressForShot(5, 14, 4);
-        var cRing = course.rings[5]; // Ring 6 (z = -2680)
-        var cBack = cRing.normal.clone().negate();
-        var cPos = cRing.position.clone().addScaledVector(cBack, 94);
-        cPos.y -= 8.8;
-
-        physics.setPose({
-          x: cPos.x,
-          y: cPos.y,
-          z: cPos.z,
-          yaw: cRing.yaw + 0.015,
-          pitch: 0.085,
-          roll: 0.16,
-          speed: 58.2, // ~210 km/h
-          throttle: 0.84,
-          fuel: 74,
-          verticalSpeed: 2.8,
-          windX: 8.4,
-          windZ: 2.0,
-          windDirDeg: 278,
-          windKnots: 16,
-          gustsEnabled: true,
-          gustActive: true,
-          inStorm: true,
-          stormIntensity: 0.62
-        });
-
-        gameState.mode = 'playing';
-        gameState.score = 8150;
-        gameState.timeRemaining = 148; // 02:28
-        gameState.elapsedFlight = 92;
-        forcedStorm = 0.62;
-
-        syncAircraftMesh();
-        effects.airshowSmoke.setMode(1);
-        rival.setPoseForShot(0.492, -0.8, 0.24);
-        applyCameraMode('cockpit');
-        updateFlightCamera(0.016, true);
-        hud.setModeScreen('playing');
-      } else if (mode === 'valley') {
-        // EPIC LIVING ALPINE VALLEY PANORAMA:
-        // Large, bold hero aircraft banking high above the river in foreground with sweeping
-        // crimson-gold smoke + vapor, overlooking Jinyun Hamlet's glowing chalet lights &
-        // stone lantern bridge, cascading cliffside waterfall + mist, 3 colorful glowing
-        // hot-air balloons, V-bird flock, spiral thermal column, starlight trail,
-        // Ghost Rival racing ahead, golden Ring 3 & warm sunset peaks!
-        course.setProgressForShot(2, 5, 2);
-        var vRing = course.rings[2]; // Ring 3 (z = -1380)
-        var vZ = -1110;
-        var vX = terrain.getCanyonCenterX(vZ) - 48;
-        var vY = terrain.getCanyonFloorElevation(vZ) + 146;
-
-        physics.setPose({
-          x: vX,
-          y: vY,
-          z: vZ,
-          yaw: -0.13,
-          pitch: -0.03,
-          roll: -0.34,
-          speed: 63.0, // ~227 km/h
-          throttle: 0.86,
-          fuel: 91,
-          verticalSpeed: -1.4,
-          windX: 2.8,
-          windZ: 0.8,
-          windDirDeg: 262,
-          windKnots: 6,
-          inThermal: false,
-          inStorm: false
-        });
-
-        gameState.mode = 'playing';
-        gameState.score = 2650;
-        gameState.timeRemaining = 206; // 03:26
-        gameState.elapsedFlight = 34;
-        forcedStorm = 0.0;
-
-        syncAircraftMesh();
-        aircraft.seedTrailsForShot(-0.34, 0.86);
-        var vBack = new THREE.Vector3(0, 0, 1).applyQuaternion(physics.state.quaternion);
-        var vRight = new THREE.Vector3(1, 0, 0).applyQuaternion(physics.state.quaternion);
-        effects.airshowSmoke.seedForShot(
-          aircraft.getSmokeNozzleWorldPos(tmpNozzle),
-          vBack,
-          vRight,
-          -0.34,
-          1,
-          0.92
-        );
-        rival.setPoseForShot(0.240, +1.6, -0.26);
-        applyCameraMode('chase');
-
-        camera.fov = 58;
-        camera.updateProjectionMatrix();
-        // Hero close-mid panoramic offset framing plane + smoke, Jinyun Hamlet, bridge, balloons, waterfall & Ring 3!
-        camera.position.set(vX - 11.8, vY + 8.4, vZ + 22.8);
-        camera.up.set(0, 1, 0);
-        camera.lookAt(vRing.position.x + 6, vRing.position.y - 12, vRing.position.z - 220);
-
-        hud.setModeScreen('playing');
-      } else if (mode === 'victory') {
-        // TRIUMPHANT SUMMIT LANDING FINALE:
-        // Complete hero aircraft resting cleanly on dark textured Summit Strip (nose-to-tail
-        // fully framed on left), glowing cyan/amber edge lights & 4-bulb PAPI lights,
-        // sculpted snow-capped layered alpine sunset ridges, twilight stars + shooting star,
-        // 3 celebratory fireworks bursts blossoming overhead, and crisp S-grade report card!
-        course.setProgressForShot(12, 26, 4);
-        var smt = terrain.SUMMIT_RUNWAY;
-
-        physics.setPose({
-          x: smt.x - 1.2,
-          y: smt.y + aircraft.GEAR_HEIGHT,
-          z: smt.zStart - 190,
-          yaw: 0.10,
-          pitch: 0.01,
-          roll: 0.0,
-          speed: 0,
-          throttle: 0.22,
-          fuel: 58,
-          onGround: true,
-          verticalSpeed: 0,
-          inStorm: false
-        });
-
-        gameState.mode = 'victory';
-        gameState.score = 16450;
-        gameState.elapsedFlight = 118; // 01:58 (10s faster than 128s Rival par!)
-        gameState.timeRemaining = TIME_LIMIT_SECONDS - 118;
-        forcedStorm = 0.0;
-
-        syncAircraftMesh();
-        aircraft.resetTrails();
-        rival.setVisible(false);
-        effects.airshowSmoke.reset(aircraft.getSmokeNozzleWorldPos(tmpNozzle));
-        effects.fireworks.stageVictoryShot(smt);
-        applyCameraMode('chase');
-
-        camera.fov = 54;
-        camera.updateProjectionMatrix();
-        var p = physics.state.position;
-        camera.position.set(p.x + 16.0, p.y + 4.0, p.z + 17.8);
-        camera.up.set(0, 1, 0);
-        camera.lookAt(p.x + 5.8, p.y + 3.9, p.z - 34.0);
-
-        hud.populateVictory({
-          grade: 'S',
-          landingRating: 'BUTTER TOUCHDOWN',
-          elapsedSeconds: 118,
-          ringsCleared: 12,
-          maxCombo: 4,
-          rivalDelta: -10.0,
-          starsCollected: 26,
-          totalStars: course.TOTAL_STARS,
-          touchdownKmh: 138,
-          touchdownSink: 2.4,
-          score: 16450
-        });
-        hud.setModeScreen('victory');
-      }
-
-      // Deterministic settle pass so sky, river, world-life, flare, smoke, PAPI & HUD align perfectly
-      var papiInfo = terrain.updatePapiLights(
-        mode === 'victory'
-          ? new THREE.Vector3(terrain.SUMMIT_RUNWAY.x, terrain.SUMMIT_RUNWAY.y + 34, terrain.SUMMIT_RUNWAY.zStart + 320)
-          : physics.state.position
-      );
-      terrain.update(0.016, gameState.worldTime, camera.position, physics.state.windX, physics.state.position, forcedStorm);
-      worldLife.update(0.016, gameState.worldTime, camera.position, forcedStorm);
-      course.update(0.016, gameState.worldTime, physics.state.position, physics.state.position, false);
-      aircraft.updateVisuals(0.016, gameState.worldTime, physics.state, terrain);
-      effects.update(0.0, {
-        camera: camera,
-        stormMix: forcedStorm,
-        isVictory: false
-      });
-
-      if (gameState.mode === 'playing') {
-        hud.update({
-          state: physics.state,
-          camera: camera,
-          course: course,
-          terrain: terrain,
-          rival: rival,
-          papiInfo: papiInfo,
-          smokeMode: effects.airshowSmoke.getMode(),
-          score: gameState.score,
-          timeRemaining: gameState.timeRemaining,
-          worldTime: gameState.worldTime,
-          isCockpit: gameState.cameraMode === 'cockpit',
-          width: window.innerWidth,
-          height: window.innerHeight
-        });
-      }
-    }
-
-    // ======================================================================
-    // Event Listeners (Keyboard, Mouse Steering, UI Buttons, Resize)
-    // ======================================================================
-    function onKeyDown(e) {
+    window.addEventListener('keydown', function (e) {
       var code = e.code;
-      if (
-        code === 'Space' ||
-        code === 'ArrowUp' ||
-        code === 'ArrowDown' ||
-        code === 'ArrowLeft' ||
-        code === 'ArrowRight'
-      ) {
-        e.preventDefault();
-      }
-
-      if (code === 'KeyW' || code === 'ArrowUp') input.pitchDown = true;
-      if (code === 'KeyS' || code === 'ArrowDown') input.pitchUp = true;
-      if (code === 'KeyA' || code === 'ArrowLeft') input.rollLeft = true;
-      if (code === 'KeyD' || code === 'ArrowRight') input.rollRight = true;
-      if (code === 'ShiftLeft' || code === 'ShiftRight') input.throttleUp = true;
-      if (code === 'Space') input.brake = true;
-
+      if (code === 'Space' || code.indexOf('Arrow') === 0) e.preventDefault();
+      if (KEY_MAP[code]) input[KEY_MAP[code]] = true;
       if (e.repeat) return;
 
-      if (code === 'Enter') {
-        if (gameState.mode === 'title' || gameState.mode === 'victory' || gameState.mode === 'defeat') {
-          startSortie();
-        }
+      if (code === 'Enter' && (gameState.mode === 'title' || gameState.mode === 'victory' || gameState.mode === 'defeat')) {
+        e.preventDefault();
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        startSortie(gameState.mode === 'title' ? 1 : gameState.startLegId);
+      } else if (gameState.mode === 'title' && TIER_KEYS[code]) {
+        selectRivalTier(TIER_KEYS[code]);
+      } else if (gameState.mode === 'title' && LEG_KEYS[code]) {
+        startSortie(LEG_KEYS[code]);
+      } else if (gameState.mode === 'title' && REFIT_KEYS[code] !== undefined) {
+        var tChoices = getRefitsForLeg(1);
+        if (tChoices[REFIT_KEYS[code]]) selectTitleRefit(tChoices[REFIT_KEYS[code]].id);
+      } else if (gameState.mode === 'playing' && gameState.pendingRefitLeg > 0 && REFIT_KEYS[code] !== undefined) {
+        var fChoices = getRefitsForLeg(gameState.pendingRefitLeg);
+        if (fChoices[REFIT_KEYS[code]]) { audio.unlock(); equipRefit(fChoices[REFIT_KEYS[code]].id, false); }
+      } else if (gameState.mode === 'title' && (code === 'KeyQ' || code === 'KeyE')) {
+        selectAircraftLivery(aircraft.cycleLivery(code === 'KeyQ' ? -1 : 1).id);
       } else if (code === 'KeyC' && gameState.mode === 'playing') {
         applyCameraMode(gameState.cameraMode === 'chase' ? 'cockpit' : 'chase');
       } else if (code === 'KeyX' && gameState.mode === 'playing') {
@@ -639,283 +412,191 @@
         audio.playSmokeToggle(sm.id > 0);
         hud.setSmokeMode(sm);
         hud.pushToast('AIRSHOW SMOKE · ' + sm.name, sm.id > 0 ? 'star' : '');
-      } else if (code === 'KeyP' || code === 'Escape') {
-        if (gameState.mode === 'playing' || gameState.mode === 'pause') {
-          togglePause();
-        }
-      } else if (code === 'KeyR') {
-        if (gameState.mode !== 'title') {
-          startSortie();
-        }
+      } else if ((code === 'KeyP' || code === 'Escape') && (gameState.mode === 'playing' || gameState.mode === 'pause')) {
+        togglePause();
+      } else if (code === 'KeyR' && gameState.mode !== 'title') {
+        startSortie(gameState.startLegId);
       } else if (code === 'KeyM') {
-        audio.unlock();
-        var isMuted = audio.toggleMute();
-        hud.setMuted(isMuted);
-      }
-    }
-
-    function onKeyUp(e) {
-      var code = e.code;
-      if (code === 'KeyW' || code === 'ArrowUp') input.pitchDown = false;
-      if (code === 'KeyS' || code === 'ArrowDown') input.pitchUp = false;
-      if (code === 'KeyA' || code === 'ArrowLeft') input.rollLeft = false;
-      if (code === 'KeyD' || code === 'ArrowRight') input.rollRight = false;
-      if (code === 'ShiftLeft' || code === 'ShiftRight') input.throttleUp = false;
-      if (code === 'Space') input.brake = false;
-    }
-
-    function onMouseMove(e) {
-      if (gameState.mode !== 'playing' || gameState.shotFrozen) return;
-      var nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-      var ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
-      input.mouseX = clamp(nx, -1, 1);
-      input.mouseY = clamp(ny, -1, 1);
-      input.mouseActive = true;
-    }
-
-    function onMouseLeave() {
-      input.mouseActive = false;
-      input.mouseX = 0;
-      input.mouseY = 0;
-    }
-
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseleave', onMouseLeave);
-
-    window.addEventListener('resize', function () {
-      var w = window.innerWidth;
-      var h = window.innerHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-      if (gameState.shotFrozen) {
-        renderer.render(scene, camera);
+        audio.unlock(); hud.setMuted(audio.toggleMute());
       }
     });
 
-    document.getElementById('btn-start').addEventListener('click', startSortie);
-    document.getElementById('btn-resume').addEventListener('click', togglePause);
-    document.getElementById('btn-pause-restart').addEventListener('click', startSortie);
-    document.getElementById('btn-fly-again').addEventListener('click', startSortie);
-    document.getElementById('btn-retry').addEventListener('click', startSortie);
+    window.addEventListener('keyup', function (e) { if (KEY_MAP[e.code]) input[KEY_MAP[e.code]] = false; });
+    window.addEventListener('mousemove', function (e) {
+      if (gameState.mode !== 'playing' || gameState.shotFrozen) return;
+      input.mouseX = clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
+      input.mouseY = clamp((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1);
+      input.mouseActive = true;
+    });
+    window.addEventListener('mouseleave', function () { input.mouseActive = false; input.mouseX = input.mouseY = 0; });
+    window.addEventListener('resize', function () {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      if (gameState.shotFrozen) renderer.render(scene, camera);
+    });
+
+    function bindClick(id, fn) { var el = document.getElementById(id); if (el) el.addEventListener('click', fn); }
+    bindClick('btn-start', function () { startSortie(1); });
+    bindClick('btn-resume', togglePause);
+    bindClick('btn-pause-restart', function () { startSortie(gameState.startLegId); });
+    bindClick('btn-pause-title', returnToTitle);
+    bindClick('btn-fly-again', function () { startSortie(gameState.startLegId); });
+    bindClick('btn-vic-title', returnToTitle);
+    bindClick('btn-retry', function () { startSortie(gameState.startLegId); });
+    bindClick('btn-def-title', returnToTitle);
+
+    document.querySelectorAll('#title-leg-cards .leg-card').forEach(function (el) {
+      el.addEventListener('click', function () { startSortie(parseInt(this.getAttribute('data-leg'), 10) || 1); this.blur(); });
+    });
+    document.querySelectorAll('#tier-selector .tier-btn').forEach(function (el) {
+      el.addEventListener('click', function () { selectRivalTier(this.getAttribute('data-tier')); this.blur(); });
+    });
+    document.querySelectorAll('#livery-selector .livery-btn').forEach(function (el) {
+      el.addEventListener('click', function () { selectAircraftLivery(this.getAttribute('data-livery')); this.blur(); });
+    });
+    document.querySelectorAll('#refit-selector .refit-btn').forEach(function (el) {
+      el.addEventListener('click', function () { selectTitleRefit(this.getAttribute('data-refit')); this.blur(); });
+    });
+    var hudRefitPicker = document.getElementById('hud-refit-picker');
+    if (hudRefitPicker) {
+      hudRefitPicker.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('.refit-choice-btn') : null;
+        if (btn && gameState.mode === 'playing') {
+          audio.unlock();
+          equipRefit(btn.getAttribute('data-refit'), false);
+          btn.blur();
+        }
+      });
+    }
 
     // ---- Initial Mode Setup ----
-    if (shotMode) {
-      setupScreenshotPose(shotMode);
+    if (shotMode && SS.stageShot) {
+      SS.stageShot(shotMode, {
+        scene: scene, camera: camera, renderer: renderer, terrain: terrain, aircraft: aircraft,
+        physics: physics, course: course, worldLife: worldLife, effects: effects, rival: rival,
+        feats: feats, records: records, hud: hud, gameState: gameState,
+        selectRivalTier: selectRivalTier, selectAircraftLivery: selectAircraftLivery,
+        selectTitleRefit: selectTitleRefit, equipRefit: equipRefit, openRefitOffer: openRefitOffer,
+        syncAircraftMesh: syncAircraftMesh, applyCameraMode: applyCameraMode,
+        updateFlightCamera: updateFlightCamera, TIME_LIMIT_SECONDS: TIME_LIMIT_SECONDS
+      });
       renderer.render(scene, camera);
     } else {
       physics.resetToValleyStrip(0.22);
       syncAircraftMesh();
       course.reset();
-      rival.setPoseForShot(0.24, 0, -0.22);
+      rival.setCourseState(0.24, 0, -0.22);
       hud.setModeScreen('title');
       updateTitleCamera(0);
     }
 
-    // ======================================================================
-    // Main Animation Loop
-    // ======================================================================
+    // ---- Main Animation Loop ----
     var lastTimestamp = performance.now();
 
     function frame(now) {
-      if (gameState.shotFrozen) {
-        return;
-      }
+      if (gameState.shotFrozen) return;
       requestAnimationFrame(frame);
-
       var dt = clamp((now - lastTimestamp) / 1000, 0.001, 0.05);
       lastTimestamp = now;
 
+      if (gameState.mode === 'pause') { audio.update(dt, physics.state, false, false); renderer.render(scene, camera); return; }
+
+      gameState.worldTime += dt;
+
+      if (gameState.mode === 'playing') {
+        gameState.elapsedFlight += dt;
+        gameState.timeRemaining = Math.max(0, TIME_LIMIT_SECONDS - gameState.elapsedFlight);
+        if (gameState.timeRemaining <= 0) {
+          triggerDefeat('TIME EXPIRED', 'Twilight faded before the aircraft reached the summit runway. Keep airspeed high through the canyon.');
+          renderer.render(scene, camera); return;
+        }
+
+        var thermalInfo = course.checkThermalLift(physics.state.position);
+        var physRes = physics.step(dt, input, course.getRingsCleared(), gameState.worldTime, thermalInfo);
+        syncAircraftMesh();
+        handleNewFeats(feats.onFlightStep(physics.state));
+
+        if (physRes.thermalBonusTick) { var thPts = scaledPoints(120); gameState.score += thPts; audio.playThermalChime(); hud.pushToast('▲ THERMAL LIFT +' + thPts, 'star'); handleNewFeats(feats.onThermalTick(thermalInfo.thermalIndex)); }
+        if (physRes.skimBonusTick) { var skPts = scaledPoints(75); gameState.score += skPts; audio.playSkimTick(); hud.pushToast('⚡ CANYON SKIM +' + skPts); handleNewFeats(feats.onSkimTick()); }
+        if (physRes.nearMissTick) { var nmPts = scaledPoints(100); gameState.score += nmPts; audio.playNearMiss(); hud.pushToast('✦ CLIFF NEAR MISS +' + nmPts, 'nearmiss'); handleNewFeats(feats.onNearMiss()); }
+
+        if (physRes.event === 'touchdown') { audio.playTouchdown(); hud.pushToast(physRes.landingReport.rating + ' +' + scaledPoints(physRes.landingReport.bonus), 'perfect'); }
+        else if (physRes.event === 'victory') { triggerVictory(physRes.landingReport); renderer.render(scene, camera); return; }
+        else if (physRes.event === 'defeat') { triggerDefeat(physRes.cause, physRes.detail); renderer.render(scene, camera); return; }
+
+        var courseEv = course.update(dt, gameState.worldTime, physics.state.prevPosition, physics.state.position, true);
+        if (courseEv.ringPassed) {
+          var rp = courseEv.ringPassed, ringPts = scaledPoints(Math.round(rp.points * (1 + (gameState.refitMods.ringScoreBonus || 0))));
+          gameState.score += ringPts;
+          audio.playRingPass(rp.ringNumber, rp.perfect, rp.combo);
+          effects.spawnShockwave(rp.position, rp.yaw, rp.radius, rp.perfect);
+          hud.pushToast('RING ' + String(rp.ringNumber).padStart(2, '0') + (rp.perfect ? (rp.combo >= 2 ? ' PERFECT ×' + rp.combo + ' +' : ' PERFECT +') : ' GOOD +') + ringPts, rp.perfect ? 'perfect' : '');
+          handleNewFeats(feats.onRingPassed(rp, effects.airshowSmoke.getMode()));
+          if (courseEv.allRingsComplete) hud.pushToast('ALL 12 RINGS CLEARED · FOLLOW PAPI TO SUMMIT', 'star');
+        }
+
+        var activeLeg = course.getLegForProgress(course.getRingsCleared(), physics.state.position.z);
+        if (activeLeg && activeLeg.id !== gameState.currentLegId) {
+          gameState.currentLegId = activeLeg.id;
+          hud.pushToast(activeLeg.code + ' · ' + activeLeg.name + ' · ' + activeLeg.frontIcon + ' ' + activeLeg.frontName, 'star');
+          if (activeLeg.id >= 2) openRefitOffer(activeLeg.id);
+        }
+
+        if (courseEv.starCollected) {
+          var starPts = scaledPoints(150), starFuel = 4.5 + (gameState.refitMods.starFuelBonus || 0);
+          gameState.score += starPts; physics.addFuel(starFuel); audio.playStarlight();
+          hud.pushToast('✦ STARLIGHT +' + starPts + ' · +' + Math.round(starFuel) + '% FUEL', 'star');
+          handleNewFeats(feats.onStarCollected(course.getStarsCollected()));
+        }
+
+        var rivalEv = rival.update(dt, gameState.elapsedFlight, physics.state.position, true);
+        if (rivalEv.passedRival) {
+          var passPts = scaledPoints(250); gameState.score += passPts; audio.playRivalPass();
+          hud.pushToast('🏁 PASSED ' + rival.state.name + ' +' + passPts, 'perfect');
+          handleNewFeats(feats.onRivalPass());
+        }
+
+        updateFlightCamera(dt, false);
+        var papiInfo = terrain.updatePapiLights(physics.state.position);
+        gameState.lastPapiInfo = papiInfo;
+        var stormState = terrain.update(dt, gameState.worldTime, camera.position, physics.state.windX, physics.state.position);
+        if (stormState && stormState.lightningFlash) audio.playThunder();
+        worldLife.update(dt, gameState.worldTime, camera.position, stormState ? stormState.stormIntensity : 0);
+        aircraft.updateVisuals(dt, gameState.worldTime, physics.state, terrain);
+
+        tmpSide.set(1, 0, 0).applyQuaternion(physics.state.quaternion).normalize();
+        effects.update(dt, { camera: camera, stormMix: stormState ? stormState.stormIntensity : 0, isVictory: false, tailPos: aircraft.getSmokeNozzleWorldPos(tmpNozzle), sideVec: tmpSide, isAirborne: !physics.state.onGround, speed: physics.state.speed });
+        audio.update(dt, physics.state, true, gameState.cameraMode === 'cockpit');
+
+        hud.update({
+          state: physics.state, camera: camera, course: course, terrain: terrain, rival: rival, feats: feats,
+          papiInfo: papiInfo, smokeMode: effects.airshowSmoke.getMode(), score: gameState.score,
+          timeRemaining: gameState.timeRemaining, worldTime: gameState.worldTime,
+          isCockpit: gameState.cameraMode === 'cockpit', width: window.innerWidth, height: window.innerHeight
+        });
+        renderer.render(scene, camera);
+        return;
+      }
+
       if (gameState.mode === 'title') {
-        gameState.worldTime += dt;
         updateTitleCamera(gameState.worldTime);
         terrain.update(dt, gameState.worldTime, camera.position, 0, camera.position, 0);
         worldLife.update(dt, gameState.worldTime, camera.position, 0);
         course.update(dt, gameState.worldTime, physics.state.position, physics.state.position, false);
         aircraft.updateVisuals(dt, gameState.worldTime, physics.state, terrain);
         effects.update(dt, { camera: camera, stormMix: 0, isVictory: false });
-        audio.update(dt, physics.state, false, false);
-        renderer.render(scene, camera);
-        return;
-      }
-
-      if (gameState.mode === 'pause') {
-        audio.update(dt, physics.state, false, false);
-        renderer.render(scene, camera);
-        return;
-      }
-
-      if (gameState.mode === 'playing') {
-        gameState.worldTime += dt;
-        gameState.elapsedFlight += dt;
-        gameState.timeRemaining = Math.max(0, TIME_LIMIT_SECONDS - gameState.elapsedFlight);
-
-        if (gameState.timeRemaining <= 0) {
-          triggerDefeat(
-            'TIME EXPIRED',
-            'Twilight faded before the aircraft reached the summit runway. Keep airspeed high through the canyon.'
-          );
-          renderer.render(scene, camera);
-          return;
-        }
-
-        var thermalInfo = course.checkThermalLift(physics.state.position);
-        var physRes = physics.step(
-          dt,
-          input,
-          course.getRingsCleared(),
-          gameState.worldTime,
-          thermalInfo
-        );
-        syncAircraftMesh();
-
-        if (physRes.thermalBonusTick) {
-          gameState.score += 120;
-          audio.playThermalChime();
-          hud.pushToast('▲ THERMAL LIFT +120', 'star');
-        }
-        if (physRes.skimBonusTick) {
-          gameState.score += 75;
-          audio.playSkimTick();
-          hud.pushToast('⚡ CANYON SKIM +75');
-        }
-        if (physRes.nearMissTick) {
-          gameState.score += 100;
-          audio.playNearMiss();
-          hud.pushToast('✦ CLIFF NEAR MISS +100', 'nearmiss');
-        }
-
-        if (physRes.event === 'touchdown') {
-          audio.playTouchdown();
-          hud.pushToast(physRes.landingReport.rating + ' +' + physRes.landingReport.bonus, 'perfect');
-        } else if (physRes.event === 'victory') {
-          triggerVictory(physRes.landingReport);
-          renderer.render(scene, camera);
-          return;
-        } else if (physRes.event === 'defeat') {
-          triggerDefeat(physRes.cause, physRes.detail);
-          renderer.render(scene, camera);
-          return;
-        }
-
-        var courseEv = course.update(
-          dt,
-          gameState.worldTime,
-          physics.state.prevPosition,
-          physics.state.position,
-          true
-        );
-
-        if (courseEv.ringPassed) {
-          var rp = courseEv.ringPassed;
-          gameState.score += rp.points;
-          audio.playRingPass(rp.ringNumber, rp.perfect, rp.combo);
-          effects.spawnShockwave(rp.position, rp.yaw, rp.radius, rp.perfect);
-          var qualityTag = rp.perfect
-            ? (rp.combo >= 2 ? ' PERFECT ×' + rp.combo + ' +' : ' PERFECT +')
-            : ' GOOD +';
-          hud.pushToast(
-            'RING ' + String(rp.ringNumber).padStart(2, '0') + qualityTag + rp.points,
-            rp.perfect ? 'perfect' : ''
-          );
-          if (courseEv.allRingsComplete) {
-            hud.pushToast('ALL 12 RINGS CLEARED · FOLLOW PAPI TO SUMMIT!', 'star');
-          }
-        }
-
-        var activeLeg = course.getLegForProgress(course.getRingsCleared(), physics.state.position.z);
-        if (activeLeg && activeLeg.id !== gameState.currentLegId) {
-          gameState.currentLegId = activeLeg.id;
-          hud.pushToast(activeLeg.code + ' · ' + activeLeg.name, 'star');
-        }
-
-        if (courseEv.starCollected) {
-          gameState.score += 150;
-          physics.addFuel(4.5);
-          audio.playStarlight();
-          hud.pushToast('✦ STARLIGHT +150 · +5% FUEL', 'star');
-        }
-
-        // Update Holographic Ghost Rival
-        var rivalEv = rival.update(dt, gameState.elapsedFlight, physics.state.position, true);
-        if (rivalEv.passedRival) {
-          gameState.score += 250;
-          audio.playRivalPass();
-          hud.pushToast('🏁 PASSED KESTREL-02! +250', 'perfect');
-        }
-
-        // Update Camera, Terrain, PAPI Lights, World Life, Aircraft, VFX, Audio & HUD
-        updateFlightCamera(dt, false);
-        var papiInfo = terrain.updatePapiLights(physics.state.position);
-        var stormState = terrain.update(
-          dt,
-          gameState.worldTime,
-          camera.position,
-          physics.state.windX,
-          physics.state.position
-        );
-        if (stormState && stormState.lightningFlash) {
-          audio.playThunder();
-        }
-        worldLife.update(dt, gameState.worldTime, camera.position, stormState ? stormState.stormIntensity : 0);
-        aircraft.updateVisuals(dt, gameState.worldTime, physics.state, terrain);
-
-        tmpSide.set(1, 0, 0).applyQuaternion(physics.state.quaternion).normalize();
-        effects.update(dt, {
-          camera: camera,
-          stormMix: stormState ? stormState.stormIntensity : 0,
-          isVictory: false,
-          tailPos: aircraft.getSmokeNozzleWorldPos(tmpNozzle),
-          sideVec: tmpSide,
-          isAirborne: !physics.state.onGround,
-          speed: physics.state.speed
-        });
-
-        audio.update(dt, physics.state, true, gameState.cameraMode === 'cockpit');
-
-        hud.update({
-          state: physics.state,
-          camera: camera,
-          course: course,
-          terrain: terrain,
-          rival: rival,
-          papiInfo: papiInfo,
-          smokeMode: effects.airshowSmoke.getMode(),
-          score: gameState.score,
-          timeRemaining: gameState.timeRemaining,
-          worldTime: gameState.worldTime,
-          isCockpit: gameState.cameraMode === 'cockpit',
-          width: window.innerWidth,
-          height: window.innerHeight
-        });
-
-        renderer.render(scene, camera);
-        return;
-      }
-
-      if (gameState.mode === 'victory') {
-        gameState.worldTime += dt;
+      } else if (gameState.mode === 'victory') {
         updateVictoryCamera(gameState.worldTime);
         terrain.update(dt, gameState.worldTime, camera.position, 0, physics.state.position, 0);
         worldLife.update(dt, gameState.worldTime, camera.position, 0);
         course.update(dt, gameState.worldTime, physics.state.position, physics.state.position, false);
         aircraft.updateVisuals(dt, gameState.worldTime, physics.state, terrain);
-        effects.update(dt, {
-          camera: camera,
-          stormMix: 0,
-          isVictory: true,
-          onFireworkPop: audio.playFireworkPop
-        });
-        audio.update(dt, physics.state, false, false);
-        renderer.render(scene, camera);
-        return;
+        effects.update(dt, { camera: camera, stormMix: 0, isVictory: true, onFireworkPop: audio.playFireworkPop });
+      } else {
+        terrain.update(dt, gameState.worldTime, camera.position, 0, physics.state.position, 0);
+        worldLife.update(dt, gameState.worldTime, camera.position, 0);
       }
-
-      gameState.worldTime += dt;
-      terrain.update(dt, gameState.worldTime, camera.position, 0, physics.state.position, 0);
-      worldLife.update(dt, gameState.worldTime, camera.position, 0);
       audio.update(dt, physics.state, false, false);
       renderer.render(scene, camera);
     }
@@ -923,9 +604,6 @@
     requestAnimationFrame(frame);
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();

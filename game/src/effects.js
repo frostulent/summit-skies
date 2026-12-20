@@ -1,38 +1,27 @@
 /* ==========================================================================
-   SUMMIT SKIES · 缙云航线 — Atmospheric VFX, Airshow Smoke, Lens Flare & Fireworks
-   Provides cinematic sun lens flare & volumetric god-rays aligned to the dusk
-   sun, toggleable aerobatic airshow smoke ribbon & billowing puffs (key X),
-   expanding golden/emerald ring-pass shockwave tori, and Summit Ridge
-   celebration twilight fireworks. Zero external textures; deterministic seeds.
+   SUMMIT SKIES · 缙云航线 — Atmospheric VFX, Airshow Smoke, Sun Rays & Fireworks
+   Provides sunset volumetric god-rays aligned to the dusk sun, feathered
+   aerobatic airshow smoke ribbon + billowing puffs (key X) with curved arc
+   seeding and age-fade clipping, expanding ring-pass shockwave tori, and
+   multi-colour Summit Ridge celebration fireworks. Zero external textures.
    ========================================================================== */
 
 (function () {
   'use strict';
 
   var SS = (window.SS = window.SS || {});
-
-  function clamp(v, lo, hi) {
-    return v < lo ? lo : v > hi ? hi : v;
-  }
-
-  function lerp(a, b, t) {
-    return a + (b - a) * t;
-  }
-
-  function mulberry32(seed) {
+  var clamp = SS.util ? SS.util.clamp : function (v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; };
+  var lerp = SS.util ? SS.util.lerp : function (a, b, t) { return a + (b - a) * t; };
+  var mulberry32 = SS.util ? SS.util.mulberry32 : function (seed) {
     var a = seed >>> 0;
     return function () {
-      a |= 0;
-      a = (a + 0x6d2b79f5) | 0;
+      a |= 0; a = (a + 0x6d2b79f5) | 0;
       var t = Math.imul(a ^ (a >>> 15), 1 | a);
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
-  }
+  };
 
-  // ------------------------------------------------------------------------
-  // Procedural VFX Textures (God-Rays, Lens Bokeh, Smoke Puff, Spark)
-  // ------------------------------------------------------------------------
   function createGodRayTexture() {
     var canvas = document.createElement('canvas');
     canvas.width = 256;
@@ -42,7 +31,6 @@
 
     var cx = 128;
     var cy = 128;
-    // Soft radiant starburst god-rays radiating from sunset disc
     var rays = 14;
     for (var i = 0; i < rays; i++) {
       var ang = (i / rays) * Math.PI * 2 + 0.14;
@@ -52,8 +40,8 @@
       ctx.translate(cx, cy);
       ctx.rotate(ang);
       var g = ctx.createLinearGradient(0, 0, len, 0);
-      g.addColorStop(0.0, 'rgba(255, 236, 176, 0.42)');
-      g.addColorStop(0.38, 'rgba(255, 184, 92, 0.18)');
+      g.addColorStop(0.0, 'rgba(255, 236, 176, 0.40)');
+      g.addColorStop(0.38, 'rgba(255, 184, 92, 0.16)');
       g.addColorStop(1.0, 'rgba(255, 142, 62, 0.0)');
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -65,12 +53,11 @@
       ctx.restore();
     }
 
-    // Warm anamorphic horizontal sunset streak
     var streak = ctx.createLinearGradient(0, cy, 256, cy);
     streak.addColorStop(0.0, 'rgba(255, 172, 82, 0.0)');
-    streak.addColorStop(0.32, 'rgba(255, 204, 120, 0.22)');
-    streak.addColorStop(0.50, 'rgba(255, 244, 210, 0.56)');
-    streak.addColorStop(0.68, 'rgba(255, 204, 120, 0.22)');
+    streak.addColorStop(0.32, 'rgba(255, 204, 120, 0.20)');
+    streak.addColorStop(0.50, 'rgba(255, 244, 210, 0.50)');
+    streak.addColorStop(0.68, 'rgba(255, 204, 120, 0.20)');
     streak.addColorStop(1.0, 'rgba(255, 172, 82, 0.0)');
     ctx.fillStyle = streak;
     ctx.fillRect(0, cy - 5, 256, 10);
@@ -80,20 +67,19 @@
     return tex;
   }
 
-  function createFlareRingTexture(innerRgba, rimRgba) {
+  function createSmokeRibbonTexture() {
     var canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 128;
+    canvas.width = 64;
+    canvas.height = 64;
     var ctx = canvas.getContext('2d');
-    var g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
-    g.addColorStop(0.0, innerRgba || 'rgba(255, 224, 152, 0.10)');
-    g.addColorStop(0.72, innerRgba || 'rgba(255, 186, 98, 0.16)');
-    g.addColorStop(0.88, rimRgba || 'rgba(255, 212, 134, 0.52)');
-    g.addColorStop(1.0, 'rgba(255, 180, 96, 0.0)');
+    var g = ctx.createLinearGradient(0, 0, 64, 0);
+    g.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+    g.addColorStop(0.24, 'rgba(255, 255, 255, 0.55)');
+    g.addColorStop(0.50, 'rgba(255, 255, 255, 0.92)');
+    g.addColorStop(0.76, 'rgba(255, 255, 255, 0.55)');
+    g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
     ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(64, 64, 60, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(0, 0, 64, 64);
     var tex = new THREE.CanvasTexture(canvas);
     tex.encoding = THREE.sRGBEncoding;
     return tex;
@@ -104,10 +90,10 @@
     canvas.width = 128;
     canvas.height = 128;
     var ctx = canvas.getContext('2d');
-    var g = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
-    g.addColorStop(0.0, 'rgba(255, 255, 255, 0.78)');
-    g.addColorStop(0.42, 'rgba(255, 246, 240, 0.44)');
-    g.addColorStop(0.78, 'rgba(255, 234, 228, 0.12)');
+    var g = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+    g.addColorStop(0.0, 'rgba(255, 255, 255, 0.72)');
+    g.addColorStop(0.42, 'rgba(255, 246, 240, 0.38)');
+    g.addColorStop(0.78, 'rgba(255, 234, 228, 0.10)');
     g.addColorStop(1.0, 'rgba(255, 230, 220, 0.0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -118,133 +104,106 @@
     return tex;
   }
 
-  function createSparkTexture() {
+  function createFireworkStarTexture() {
     var canvas = document.createElement('canvas');
-    canvas.width = 64;
-    canvas.height = 64;
+    canvas.width = 96;
+    canvas.height = 96;
     var ctx = canvas.getContext('2d');
-    var g = ctx.createRadialGradient(32, 32, 1, 32, 32, 32);
+    ctx.clearRect(0, 0, 96, 96);
+    var g = ctx.createRadialGradient(48, 48, 2, 48, 48, 46);
     g.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
-    g.addColorStop(0.28, 'rgba(255, 236, 175, 0.88)');
-    g.addColorStop(0.64, 'rgba(255, 168, 86, 0.24)');
-    g.addColorStop(1.0, 'rgba(255, 120, 48, 0.0)');
+    g.addColorStop(0.26, 'rgba(255, 255, 255, 0.92)');
+    g.addColorStop(0.58, 'rgba(255, 255, 255, 0.45)');
+    g.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 64, 64);
+    ctx.beginPath();
+    ctx.arc(48, 48, 46, 0, Math.PI * 2);
+    ctx.fill();
     var tex = new THREE.CanvasTexture(canvas);
     tex.encoding = THREE.sRGBEncoding;
     return tex;
   }
 
   // ------------------------------------------------------------------------
-  // 1. Sun Lens Flare & Volumetric God-Rays
+  // 1. Sun Volumetric God-Rays (depth-tested at sun disc; no floating discs)
   // ------------------------------------------------------------------------
   function createSunFlare(root, sunDir) {
     var godRayTex = createGodRayTexture();
-    var ringAmberTex = createFlareRingTexture('rgba(255, 188, 92, 0.08)', 'rgba(255, 214, 128, 0.42)');
-    var ringCyanTex = createFlareRingTexture('rgba(92, 224, 255, 0.06)', 'rgba(130, 232, 255, 0.34)');
-
     var raySprite = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: godRayTex,
-        color: 0xffd584,
+        color: 0xffcc74,
         transparent: true,
-        opacity: 0.76,
+        opacity: 0.52,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         depthTest: true,
         fog: false
       })
     );
-    raySprite.scale.set(2700, 2700, 1);
+    raySprite.scale.set(2200, 2200, 1);
     raySprite.renderOrder = 1;
     root.add(raySprite);
 
-    // Subtle secondary optical lens-flare bokeh rings kept softly near upper sun halo
-    var ghosts = [];
-    var ghostConfigs = [
-      { t: 0.16, scale: 52, tex: ringAmberTex, col: 0xffcb78, op: 0.28 },
-      { t: 0.30, scale: 34, tex: ringCyanTex,  col: 0x92eaff, op: 0.22 }
-    ];
-    for (var i = 0; i < ghostConfigs.length; i++) {
-      var gc = ghostConfigs[i];
-      var sp = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: gc.tex,
-          color: gc.col,
-          transparent: true,
-          opacity: 0.0,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          depthTest: false,
-          fog: false
-        })
-      );
-      sp.renderOrder = 21;
-      root.add(sp);
-      ghosts.push({ sprite: sp, cfg: gc });
-    }
-
     var camForward = new THREE.Vector3();
     var sunWorldPos = new THREE.Vector3();
-    var axisCenter = new THREE.Vector3();
 
     function update(camera, stormMix) {
       if (!camera) return;
       camera.getWorldDirection(camForward);
-      var facing = clamp((camForward.dot(sunDir) - 0.35) / 0.65, 0, 1);
-      var stormVis = 1 - clamp(stormMix || 0, 0, 0.92);
+      var facing = clamp((camForward.dot(sunDir) - 0.38) / 0.62, 0, 1);
+      var stormVis = Math.max(0, 1 - clamp((stormMix || 0) * 1.45, 0, 1));
       var vis = facing * stormVis;
 
       sunWorldPos.copy(camera.position).addScaledVector(sunDir, 6800);
       raySprite.position.copy(sunWorldPos);
-      raySprite.material.opacity = vis * 0.78;
+      raySprite.material.opacity = vis * 0.50;
       raySprite.visible = vis > 0.03;
-
-      // Optical ghost bokeh rings placed softly along optical centerline
-      axisCenter.copy(camera.position).addScaledVector(camForward, 600);
-      var nearSun = camera.position.clone().addScaledVector(sunDir, 600);
-      for (var i = 0; i < ghosts.length; i++) {
-        var g = ghosts[i];
-        g.sprite.visible = vis > 0.12;
-        if (!g.sprite.visible) continue;
-        g.sprite.position.lerpVectors(nearSun, axisCenter, g.cfg.t * 1.45);
-        g.sprite.scale.set(g.cfg.scale, g.cfg.scale, 1);
-        g.sprite.material.opacity = vis * g.cfg.op;
-      }
     }
 
     return { update: update };
   }
 
   // ------------------------------------------------------------------------
-  // 2. Toggleable Airshow Smoke Ribbon & Billowing Puffs (Key X)
+  // 2. Feathered Aerobatic Airshow Smoke Ribbon & Billowing Puffs (Key X)
   // ------------------------------------------------------------------------
   function createAirshowSmoke(root) {
-    var NUM_PTS = 64;
+    var NUM_PTS = 48;
     var smokeModes = [
       { id: 0, name: 'OFF',          head: 0xffffff, tail: 0xffffff },
-      { id: 1, name: 'CRIMSON-GOLD', head: 0xff4c58, tail: 0xffd584 },
-      { id: 2, name: 'ALPINE WHITE', head: 0xfff8f0, tail: 0x8ef2ff }
+      { id: 1, name: 'CRIMSON-GOLD', head: 0xff5a66, tail: 0xffd896 },
+      { id: 2, name: 'ALPINE WHITE', head: 0xfff8f0, tail: 0x9cf2ff }
     ];
-    var currentMode = 1; // Enabled cleanly for heroic airshow visuals (toggle with X)
+    var currentMode = 1;
 
     var positions = new Float32Array(NUM_PTS * 2 * 3);
+    var uvs = new Float32Array(NUM_PTS * 2 * 2);
     var colors = new Float32Array(NUM_PTS * 2 * 3);
     var indices = [];
-    for (var i = 0; i < NUM_PTS - 1; i++) {
-      var a = i * 2;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    for (var i = 0; i < NUM_PTS; i++) {
+      var v = i / (NUM_PTS - 1);
+      uvs[i * 4] = 0;
+      uvs[i * 4 + 1] = v;
+      uvs[i * 4 + 2] = 1;
+      uvs[i * 4 + 3] = v;
+      if (i < NUM_PTS - 1) {
+        var a = i * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
     }
 
     var geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.setIndex(indices);
 
+    var ribbonTex = createSmokeRibbonTexture();
     var mat = new THREE.MeshBasicMaterial({
+      map: ribbonTex,
       vertexColors: true,
       transparent: true,
-      opacity: 0.76,
+      opacity: 0.44,
       side: THREE.DoubleSide,
       depthWrite: false
     });
@@ -252,14 +211,13 @@
     ribbonMesh.frustumCulled = false;
     root.add(ribbonMesh);
 
-    // Secondary billowing smoke puffs spaced along the ribbon for fluffy aerobatic volume
     var puffTex = createSmokePuffTexture();
-    var PUFF_COUNT = 20;
+    var PUFF_COUNT = 22;
     var puffs = [];
     for (var p = 0; p < PUFF_COUNT; p++) {
       var pMat = new THREE.SpriteMaterial({
         map: puffTex,
-        color: 0xff8a7a,
+        color: 0xff9484,
         transparent: true,
         opacity: 0.0,
         depthWrite: false
@@ -272,11 +230,7 @@
 
     var history = [];
     for (var k = 0; k < NUM_PTS; k++) {
-      history.push({
-        pos: new THREE.Vector3(),
-        side: new THREE.Vector3(1, 0, 0),
-        strength: 0
-      });
+      history.push({ pos: new THREE.Vector3(), side: new THREE.Vector3(1, 0, 0), strength: 0 });
     }
 
     var headCol = new THREE.Color();
@@ -295,8 +249,9 @@
         var h = history[i];
         var ageFrac = i / (NUM_PTS - 1);
         var fade = 1 - ageFrac;
-        var halfW = (0.42 + ageFrac * 2.45) * (0.45 + 0.55 * h.strength);
-        var intensity = Math.pow(fade, 1.35) * h.strength;
+        var headEase = i < 3 ? (i + 0.4) / 3.4 : 1.0;
+        var halfW = (0.28 + Math.pow(ageFrac, 0.85) * 1.45) * (0.35 + 0.65 * h.strength) * headEase;
+        var intensity = Math.pow(fade, 2.2) * h.strength;
 
         var idx = i * 6;
         posArr[idx] = h.pos.x - h.side.x * halfW;
@@ -319,21 +274,21 @@
       geo.attributes.position.needsUpdate = true;
       geo.attributes.color.needsUpdate = true;
 
-      // Sync fluffy billowing smoke puffs along ribbon history
       for (var p = 0; p < PUFF_COUNT; p++) {
-        var hIdx = Math.min(NUM_PTS - 1, Math.floor((p / PUFF_COUNT) * (NUM_PTS - 4)) + 2);
+        var hIdx = Math.min(NUM_PTS - 2, Math.floor((p / PUFF_COUNT) * (NUM_PTS - 4)) + 1);
         var pt = history[hIdx];
         var sp = puffs[p];
-        if (pt.strength < 0.04) {
+        var pf = hIdx / (NUM_PTS - 1);
+        var puffOp = Math.pow(1 - pf, 1.85) * 0.36 * pt.strength;
+        if (puffOp < 0.015) {
           sp.visible = false;
         } else {
-          var pf = hIdx / (NUM_PTS - 1);
           sp.visible = true;
           sp.position.copy(pt.pos);
-          var sz = (2.2 + pf * 7.8) * (0.5 + 0.5 * pt.strength);
+          var sz = (1.35 + pf * 4.4) * (0.45 + 0.55 * pt.strength);
           sp.scale.set(sz, sz, 1);
-          sp.material.color.copy(headCol).lerp(tailCol, pf * 0.7);
-          sp.material.opacity = Math.pow(1 - pf, 1.25) * 0.34 * pt.strength;
+          sp.material.color.copy(headCol).lerp(tailCol, pf * 0.78);
+          sp.material.opacity = puffOp;
         }
       }
     }
@@ -348,21 +303,31 @@
       rebuild();
     }
 
-    function seedForShot(tailPos, backDir, rightDir, bankAngle, modeId, strength) {
+    // Seed a genuinely curved, length-clipped smoke trail that fades to zero before the camera
+    function seedTrail(tailPos, backDir, rightDir, bankAngle, modeId, strength, maxLength) {
       if (modeId !== undefined) currentMode = modeId;
-      var stepLen = 2.45;
+      var totalLen = clamp(maxLength || 22.0, 8.0, 42.0);
+      var ds = totalLen / (NUM_PTS - 1);
+      var turnRate = clamp(bankAngle || 0, -0.8, 0.8) * 0.072;
+
+      var curPos = tailPos.clone();
+      var curBack = backDir.clone().normalize();
+      var curRight = rightDir.clone().normalize();
+      var upAxis = new THREE.Vector3(0, 1, 0);
+
       for (var i = 0; i < NUM_PTS; i++) {
         var frac = i / (NUM_PTS - 1);
-        var curveSide = Math.sin(bankAngle) * frac * frac * 28.0;
-        var curveDrop = -frac * frac * 5.2 + Math.sin(frac * 5.0) * 0.5;
-        history[i].pos
-          .copy(tailPos)
-          .addScaledVector(backDir, i * stepLen)
-          .addScaledVector(rightDir, curveSide);
-        history[i].pos.y += curveDrop;
-        history[i].side.copy(rightDir);
-        history[i].strength = (strength || 0.88) * Math.pow(1 - frac, 0.92);
+        history[i].pos.copy(curPos);
+        history[i].side.copy(curRight);
+        history[i].strength = (strength || 0.78) * Math.pow(1 - frac, 1.55);
+
+        // Integrate smooth horizontal curve & slight upward curl from slipstream
+        curBack.applyAxisAngle(upAxis, turnRate * ds).normalize();
+        curRight.applyAxisAngle(upAxis, turnRate * ds).normalize();
+        curPos.addScaledVector(curBack, ds);
+        curPos.y -= ds * (0.04 + frac * 0.06);
       }
+      history[NUM_PTS - 1].strength = 0;
       rebuild();
     }
 
@@ -373,9 +338,9 @@
 
       for (var i = NUM_PTS - 1; i > 0; i--) {
         history[i].pos.copy(history[i - 1].pos);
-        history[i].pos.y += 0.05; // Gentle smoke buoyancy rise
+        history[i].pos.y += 0.04;
         history[i].side.copy(history[i - 1].side);
-        history[i].strength = history[i - 1].strength * 0.968;
+        history[i].strength = history[i - 1].strength * 0.945;
       }
 
       history[0].pos.copy(tailPos);
@@ -401,7 +366,7 @@
 
     return {
       reset: reset,
-      seedForShot: seedForShot,
+      seedTrail: seedTrail,
       update: update,
       cycleMode: cycleMode,
       getMode: getMode,
@@ -461,49 +426,79 @@
   }
 
   // ------------------------------------------------------------------------
-  // 4. Summit Victory Celebration Twilight Fireworks
+  // 4. Summit Victory Multi-Colour Chrysanthemum Fireworks (Long-Lasting)
   // ------------------------------------------------------------------------
   function createFireworks(root) {
-    var sparkTex = createSparkTexture();
+    var sparkTex = createFireworkStarTexture();
     var bursts = [];
     var launchCooldown = 0;
     var launchIdx = 0;
 
-    var palettes = [0xffd86b, 0x52f2ff, 0xff6b88, 0xffa84c, 0x8dffb6];
+    // Saturated dual-tone chrysanthemum palettes (outer tip + inner ring)
+    var palettes = [
+      { outer: 0xffd038, inner: 0xff5438 }, // Molten gold & crimson
+      { outer: 0x1eeaff, inner: 0x8a6bff }, // Electric cyan & twilight violet
+      { outer: 0xff468c, inner: 0xffd462 }, // Hot magenta & gold
+      { outer: 0x38ff9e, inner: 0x2ce4ff }, // Alpine emerald & aqua
+      { outer: 0xff8a30, inner: 0xffe46b }  // Sunset amber & warm gold
+    ];
 
-    function spawnBurst(center, colorHex, seed, preAge) {
+    function spawnBurst(center, palIdx, seed, preAge, scaleMul) {
       var rng = mulberry32(seed || 1001);
-      var count = 78;
+      var pal = palettes[(palIdx || 0) % palettes.length];
+      var cOuter = new THREE.Color(pal.outer);
+      var cInner = new THREE.Color(pal.inner);
+      var cCore = new THREE.Color(0xfff6dc);
+      var sc = scaleMul || 1.0;
+
+      var count = 110;
       var positions = new Float32Array(count * 3);
+      var colors = new Float32Array(count * 3);
+      var linePositions = new Float32Array(count * 2 * 3);
+      var lineColors = new Float32Array(count * 2 * 3);
       var velocities = [];
 
       for (var i = 0; i < count; i++) {
         var u = rng() * 2 - 1;
         var theta = rng() * Math.PI * 2;
         var rHor = Math.sqrt(Math.max(0, 1 - u * u));
-        // Crisp chrysanthemum shell + inner spark ring for realistic firework bouquet
-        var spd = i < 52 ? (34 + rng() * 14) : (16 + rng() * 12);
+        var isOuter = i < 74;
+        var spd = (isOuter ? (52 + rng() * 18) : (26 + rng() * 14)) * sc;
         velocities.push(
           new THREE.Vector3(
             rHor * Math.cos(theta) * spd,
-            u * spd + 5,
+            u * spd + 8 * sc,
             rHor * Math.sin(theta) * spd
           )
         );
         positions[i * 3] = center.x;
         positions[i * 3 + 1] = center.y;
         positions[i * 3 + 2] = center.z;
+
+        var c = isOuter ? cOuter : cInner;
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+
+        var lIdx = i * 6;
+        lineColors[lIdx] = cCore.r * 0.45 + c.r * 0.55;
+        lineColors[lIdx + 1] = cCore.g * 0.45 + c.g * 0.55;
+        lineColors[lIdx + 2] = cCore.b * 0.45 + c.b * 0.55;
+        lineColors[lIdx + 3] = c.r;
+        lineColors[lIdx + 4] = c.g;
+        lineColors[lIdx + 5] = c.b;
       }
 
+      // 1. Saturated chrysanthemum star heads (NormalBlending keeps vivid chroma against bright sky)
       var geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       var mat = new THREE.PointsMaterial({
         map: sparkTex,
-        color: colorHex,
-        size: 6.8,
+        vertexColors: true,
+        size: 9.2 * sc,
         transparent: true,
-        opacity: 1.0,
-        blending: THREE.AdditiveBlending,
+        opacity: 0.96,
         depthWrite: false,
         fog: false
       });
@@ -511,30 +506,50 @@
       points.frustumCulled = false;
       root.add(points);
 
+      // 2. Luminous chrysanthemum streak trails radiating outward
+      var lineGeo = new THREE.BufferGeometry();
+      lineGeo.setAttribute('position', new THREE.BufferAttribute(linePositions, 3));
+      lineGeo.setAttribute('color', new THREE.BufferAttribute(lineColors, 3));
+      var lineMat = new THREE.LineBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        fog: false
+      });
+      var lines = new THREE.LineSegments(lineGeo, lineMat);
+      lines.frustumCulled = false;
+      root.add(lines);
+
+      // 3. Soft coloured core flash bloom
       var coreHalo = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: sparkTex,
-          color: colorHex,
+          color: pal.outer,
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.58,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           fog: false
         })
       );
       coreHalo.position.copy(center);
-      coreHalo.scale.set(28, 28, 1);
+      coreHalo.scale.set(42 * sc, 42 * sc, 1);
       root.add(coreHalo);
 
       var b = {
         points: points,
         geo: geo,
         mat: mat,
+        lines: lines,
+        lineGeo: lineGeo,
+        lineMat: lineMat,
         coreHalo: coreHalo,
         origin: center.clone(),
         velocities: velocities,
+        scaleMul: sc,
         age: 0,
-        life: 2.3
+        life: 3.4
       };
       bursts.push(b);
 
@@ -546,47 +561,76 @@
     function advanceBurst(b, dt) {
       b.age += dt;
       var t = b.age;
+      var tTail = Math.max(0, t - 0.24);
       var pos = b.geo.attributes.position.array;
-      var drag = Math.exp(-t * 0.92);
+      var lPos = b.lineGeo.attributes.position.array;
+      var dragHead = (1 - Math.exp(-t * 0.78)) / 0.78;
+      var dragTail = (1 - Math.exp(-tTail * 0.78)) / 0.78;
+
       for (var i = 0; i < b.velocities.length; i++) {
         var v = b.velocities[i];
-        var disp = (1 - drag) / 0.92;
-        pos[i * 3] = b.origin.x + v.x * disp;
-        pos[i * 3 + 1] = b.origin.y + v.y * disp - 4.8 * t * t;
-        pos[i * 3 + 2] = b.origin.z + v.z * disp;
+        var hx = b.origin.x + v.x * dragHead;
+        var hy = b.origin.y + v.y * dragHead - 4.2 * t * t;
+        var hz = b.origin.z + v.z * dragHead;
+
+        var tx = b.origin.x + v.x * dragTail;
+        var ty = b.origin.y + v.y * dragTail - 4.2 * tTail * tTail;
+        var tz = b.origin.z + v.z * dragTail;
+
+        pos[i * 3] = hx;
+        pos[i * 3 + 1] = hy;
+        pos[i * 3 + 2] = hz;
+
+        var li = i * 6;
+        lPos[li] = tx;
+        lPos[li + 1] = ty;
+        lPos[li + 2] = tz;
+        lPos[li + 3] = hx;
+        lPos[li + 4] = hy;
+        lPos[li + 5] = hz;
       }
       b.geo.attributes.position.needsUpdate = true;
+      b.lineGeo.attributes.position.needsUpdate = true;
 
       var frac = clamp(b.age / b.life, 0, 1);
-      b.mat.opacity = clamp((1 - frac) * 1.25, 0, 1);
-      b.mat.size = lerp(7.8, 4.2, frac);
-      b.coreHalo.material.opacity = clamp((1 - frac * 2.2) * 0.75, 0, 0.75);
-      var hs = 26 + frac * 38;
+      var vis = clamp((1 - frac) * 1.35, 0, 1);
+      b.mat.opacity = vis * 0.96;
+      b.mat.size = lerp(9.8, 5.2, frac) * b.scaleMul;
+      b.lineMat.opacity = vis * 0.92;
+      b.coreHalo.material.opacity = clamp((1 - frac * 2.2) * 0.42, 0, 0.42);
+      var hs = (24 + frac * 34) * b.scaleMul;
       b.coreHalo.scale.set(hs, hs, 1);
     }
 
+    function disposeBurst(b) {
+      root.remove(b.points);
+      root.remove(b.lines);
+      root.remove(b.coreHalo);
+      b.geo.dispose();
+      b.mat.dispose();
+      b.lineGeo.dispose();
+      b.lineMat.dispose();
+      b.coreHalo.material.dispose();
+    }
+
     function clear() {
-      for (var i = 0; i < bursts.length; i++) {
-        root.remove(bursts[i].points);
-        root.remove(bursts[i].coreHalo);
-        bursts[i].geo.dispose();
-        bursts[i].mat.dispose();
-        bursts[i].coreHalo.material.dispose();
-      }
+      for (var i = 0; i < bursts.length; i++) disposeBurst(bursts[i]);
       bursts.length = 0;
       launchCooldown = 0;
       launchIdx = 0;
     }
 
-    // Deterministically stage 3 celebratory bursts over the open twilight Summit sky for ?shot=victory
-    function stageVictoryShot(summitRunway) {
+    function stageCelebration(summitRunway) {
       clear();
-      var baseX = summitRunway.x;
-      var baseY = summitRunway.y;
-      var baseZ = summitRunway.zStart - 190;
-      spawnBurst(new THREE.Vector3(baseX - 96, baseY + 76, baseZ - 210), 0xffdc70, 4101, 0.52);
-      spawnBurst(new THREE.Vector3(baseX - 34, baseY + 94, baseZ - 255), 0x56f5ff, 4202, 0.44);
-      spawnBurst(new THREE.Vector3(baseX - 152, baseY + 58, baseZ - 230), 0xff6e8c, 4303, 0.62);
+      var bx = summitRunway.x;
+      var by = summitRunway.y;
+      var bz = summitRunway.zStart - 190;
+      // 5 vibrant multi-colour bursts arcing across the left & upper twilight sky
+      spawnBurst(new THREE.Vector3(bx - 120, by + 92, bz - 220), 2, 4101, 0.72, 1.18); // Magenta-gold
+      spawnBurst(new THREE.Vector3(bx - 52,  by + 114, bz - 250), 1, 4202, 0.60, 1.24); // Electric cyan-violet
+      spawnBurst(new THREE.Vector3(bx - 185, by + 70, bz - 210), 0, 4303, 0.80, 1.12); // Molten gold-crimson
+      spawnBurst(new THREE.Vector3(bx - 88,  by + 58, bz - 275), 3, 4404, 0.52, 1.05); // Emerald-aqua
+      spawnBurst(new THREE.Vector3(bx - 12,  by + 84, bz - 240), 4, 4505, 0.66, 1.08); // Sunset amber-gold
     }
 
     function update(dt, isVictory, summitRunway, onPop) {
@@ -594,12 +638,11 @@
         launchCooldown -= dt;
         if (launchCooldown <= 0) {
           launchIdx++;
-          var bx = summitRunway.x - 130 + ((launchIdx * 57) % 190);
-          var by = summitRunway.y + 52 + ((launchIdx * 29) % 48);
+          var bx = summitRunway.x - 160 + ((launchIdx * 57) % 210);
+          var by = summitRunway.y + 58 + ((launchIdx * 29) % 58);
           var bz = summitRunway.zStart - 340 - ((launchIdx * 43) % 140);
-          var col = palettes[launchIdx % palettes.length];
-          spawnBurst(new THREE.Vector3(bx, by, bz), col, 5000 + launchIdx * 97, 0);
-          launchCooldown = 0.85;
+          spawnBurst(new THREE.Vector3(bx, by, bz), launchIdx, 5000 + launchIdx * 97, 0, 1.12);
+          launchCooldown = 0.78;
           if (onPop) onPop();
         }
       }
@@ -608,11 +651,7 @@
         var b = bursts[i];
         advanceBurst(b, dt);
         if (b.age >= b.life) {
-          root.remove(b.points);
-          root.remove(b.coreHalo);
-          b.geo.dispose();
-          b.mat.dispose();
-          b.coreHalo.material.dispose();
+          disposeBurst(b);
           bursts.splice(i, 1);
         }
       }
@@ -620,15 +659,12 @@
 
     return {
       spawnBurst: spawnBurst,
-      stageVictoryShot: stageVictoryShot,
+      stageCelebration: stageCelebration,
       update: update,
       clear: clear
     };
   }
 
-  // ------------------------------------------------------------------------
-  // Public Factory: SS.createEffects(scene, terrain)
-  // ------------------------------------------------------------------------
   SS.createEffects = function (scene, terrain) {
     var root = new THREE.Group();
     scene.add(root);
