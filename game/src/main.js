@@ -1,10 +1,11 @@
 /* ==========================================================================
    SUMMIT SKIES · 缙云航线 — Main Game Loop, Camera Rig & Shot Staging
    Initializes the Three.js r128 WebGLRenderer (sRGBEncoding + ACES filmic
-   tone mapping), binds keyboard & mouse controls, manages game states,
-   three named sortie legs (Valley Run, Storm Gorge, Summit Approach),
-   thermal lift, fuel consumption, PERFECT ring combos, canyon skimming,
-   smooth chase & cockpit cameras, and deterministic ?shot= staging.
+   tone mapping), binds keyboard & mouse controls, orchestrates all flight
+   subsystems (physics, 12-ring course, 3 named legs, holographic Ghost Rival
+   KESTREL-02, living alpine world, airshow smoke/lens-flare/fireworks VFX,
+   PAPI glide-slope, riveted cockpit + tactical minimap HUD, WebAudio synth),
+   and stages deterministic ?shot=cover|cockpit|valley|victory renders.
    ========================================================================== */
 
 (function () {
@@ -59,7 +60,6 @@
     var viewport = document.getElementById('viewport');
     var shotMode = getShotModeFromURL();
 
-    // ---- WebGL Renderer (Three.js r128) ----
     var renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
@@ -69,7 +69,7 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.08;
     viewport.appendChild(renderer.domElement);
 
     var scene = new THREE.Scene();
@@ -77,7 +77,7 @@
       60,
       window.innerWidth / window.innerHeight,
       0.4,
-      14000
+      15000
     );
 
     // ---- Instantiate Game Subsystems ----
@@ -86,9 +86,11 @@
     var aircraft = SS.createAircraft(scene);
     var physics = SS.createFlightPhysics(terrain, aircraft.GEAR_HEIGHT);
     var course = SS.createCourse(scene, terrain);
+    var worldLife = SS.createWorldLife(scene, terrain);
+    var effects = SS.createEffects(scene, terrain);
+    var rival = SS.createGhostRival(scene, terrain, course);
     var hud = SS.createHUD(course.TOTAL_STARS);
 
-    // ---- Core Game State ----
     var gameState = {
       mode: 'title',       // 'title' | 'playing' | 'pause' | 'victory' | 'defeat'
       cameraMode: 'chase', // 'chase' | 'cockpit'
@@ -100,7 +102,6 @@
       shotFrozen: !!shotMode
     };
 
-    // ---- Input State (Keyboard + Mouse) ----
     var input = {
       pitchUp: false,
       pitchDown: false,
@@ -113,7 +114,6 @@
       mouseActive: false
     };
 
-    // ---- Smooth Camera Rig Vectors ----
     var camPosSmooth = new THREE.Vector3();
     var camLookSmooth = new THREE.Vector3();
     var camUpSmooth = new THREE.Vector3(0, 1, 0);
@@ -123,6 +123,8 @@
     var tmpTarget = new THREE.Vector3();
     var tmpUp = new THREE.Vector3();
     var tmpForward = new THREE.Vector3();
+    var tmpNozzle = new THREE.Vector3();
+    var tmpSide = new THREE.Vector3();
 
     function applyCameraMode(mode) {
       gameState.cameraMode = mode;
@@ -156,9 +158,8 @@
         return;
       }
 
-      // Smooth Banking Chase Camera
-      var speedStretch = clamp((st.speed - 35) / 50, 0, 1) * 2.6;
-      tmpOffset.set(0, 4.65, 16.2 + speedStretch).applyQuaternion(st.quaternion);
+      var speedStretch = clamp((st.speed - 35) / 50, 0, 1) * 2.5;
+      tmpOffset.set(0, 4.35, 15.2 + speedStretch).applyQuaternion(st.quaternion);
       var desiredPos = tmpTarget.copy(st.position).add(tmpOffset);
 
       var camGroundY = terrain.getHeightAt(desiredPos.x, desiredPos.z);
@@ -196,30 +197,31 @@
     }
 
     function updateTitleCamera(elapsedTime) {
-      var sweepZ = -120 - Math.sin(elapsedTime * 0.14) * 100;
+      // Sweeping golden-hour canyon flyover overlooking river, balloons, Jinyun Hamlet & sunset peaks
+      var sweepZ = -1040 - Math.sin(elapsedTime * 0.12) * 120;
       var cx = terrain.getCanyonCenterX(sweepZ);
-      var camX = cx + Math.sin(elapsedTime * 0.22) * 85 + 65;
-      var camY = terrain.getCanyonFloorElevation(sweepZ) + 135 + Math.sin(elapsedTime * 0.3) * 10;
+      var camX = cx + Math.sin(elapsedTime * 0.18) * 65 - 35;
+      var camY = terrain.getCanyonFloorElevation(sweepZ) + 178 + Math.sin(elapsedTime * 0.28) * 8;
 
-      camera.position.set(camX, camY, sweepZ + 220);
+      camera.position.set(camX, camY, sweepZ + 170);
       camera.up.set(0, 1, 0);
       camera.lookAt(
         terrain.getCanyonCenterX(sweepZ - 760),
-        terrain.getCanyonFloorElevation(sweepZ - 760) + 95,
+        terrain.getCanyonFloorElevation(sweepZ - 760) + 138,
         sweepZ - 760
       );
     }
 
     function updateVictoryCamera(elapsedTime) {
       var st = physics.state;
-      var sway = Math.sin(elapsedTime * 0.28) * 1.1;
+      var sway = Math.sin(elapsedTime * 0.26) * 1.0;
       camera.position.set(
-        st.position.x + 12.6 + sway,
-        st.position.y + 3.6,
-        st.position.z + 15.2
+        st.position.x + 15.6 + sway,
+        st.position.y + 3.9,
+        st.position.z + 17.6
       );
       camera.up.set(0, 1, 0);
-      camera.lookAt(st.position.x + 3.4, st.position.y + 2.8, st.position.z - 32.0);
+      camera.lookAt(st.position.x + 5.8, st.position.y + 3.6, st.position.z - 34.0);
     }
 
     function syncAircraftMesh() {
@@ -242,13 +244,15 @@
       physics.resetToValleyStrip(0.78);
       syncAircraftMesh();
       aircraft.resetTrails();
+      effects.resetAll(aircraft.getSmokeNozzleWorldPos(tmpNozzle));
+      rival.reset();
       applyCameraMode('chase');
       camInitialized = false;
       updateFlightCamera(0.016, true);
 
       hud.clearToasts();
       hud.setModeScreen('playing');
-      hud.pushToast('LEG 1 · VALLEY RUN — FULL THROTTLE TO TAKE OFF');
+      hud.pushToast('LEG 1 · VALLEY RUN — RACE KESTREL-02 TO THE SUMMIT!');
       if (wasFrozen) {
         lastTimestamp = performance.now();
         requestAnimationFrame(frame);
@@ -258,7 +262,9 @@
     function triggerVictory(landingReport) {
       gameState.mode = 'victory';
       var timeBonus = Math.round(gameState.timeRemaining * 15);
-      var totalScore = gameState.score + landingReport.bonus + timeBonus;
+      var rivalDelta = gameState.elapsedFlight - rival.PAR_SORTIE_SECONDS;
+      var rivalBonus = rivalDelta <= 0 ? 800 : 0;
+      var totalScore = gameState.score + landingReport.bonus + timeBonus + rivalBonus;
       gameState.score = totalScore;
 
       var grade = computeGrade(
@@ -269,12 +275,14 @@
         landingReport.rating
       );
 
+      rival.setVisible(false);
       hud.populateVictory({
         grade: grade,
         landingRating: landingReport.rating,
         elapsedSeconds: gameState.elapsedFlight,
         ringsCleared: course.getRingsCleared(),
         maxCombo: course.getMaxCombo(),
+        rivalDelta: rivalDelta,
         starsCollected: course.getStarsCollected(),
         totalStars: course.TOTAL_STARS,
         touchdownKmh: landingReport.speedKmh,
@@ -318,33 +326,35 @@
       var forcedStorm = 0.0;
 
       if (mode === 'cover') {
-        // Heroic Golden-Hour Canyon Chase Cover:
-        // Banked scarlet/cream/gold aircraft in lower-right foreground, large glowing
-        // molten-gold Ring 4 ahead slightly left-of-center, sunset-sparkling river winding
-        // below, dark pine slopes, stratified mountain walls, rising thermal column,
-        // soft warm dusk sprite clouds & glowing orange sunset horizon!
+        // POSTER-GRADE HERO COVER:
+        // Large, bold crimson/cream/gold hero aircraft banking dynamically in lower-center,
+        // sweeping crimson-gold airshow smoke + wingtip vapor, glowing molten-gold Ring 4
+        // dead ahead, cyan holographic Ghost Rival banking out the far side of the ring,
+        // volumetric sunset god-rays + lens flare, twinkling Upper Bend village lights,
+        // glowing hot-air balloons, cliff waterfall, V-bird flock, crisp pine slopes,
+        // and clean golden dusk sky with ZERO dark cloud smudge!
         course.setProgressForShot(3, 9, 3);
-        var ring = course.rings[3]; // Ring 4 (z = -1810, crisp golden Valley Run finale)
+        var ring = course.rings[3]; // Ring 4 (z = -1810)
         var backDir = ring.normal.clone().negate();
         var rightDir = new THREE.Vector3().crossVectors(ring.normal, new THREE.Vector3(0, 1, 0)).normalize();
 
         var planePos = ring.position
           .clone()
           .addScaledVector(backDir, 84)
-          .addScaledVector(rightDir, 2.4);
-        planePos.y -= 5.2;
+          .addScaledVector(rightDir, 0.2);
+        planePos.y -= 5.8;
 
         physics.setPose({
           x: planePos.x,
           y: planePos.y,
           z: planePos.z,
-          yaw: ring.yaw + 0.06,
-          pitch: 0.065,
-          roll: -0.34, // Dynamic crisp right bank showing top wing livery & glossy canopy
-          speed: 61.5, // ~221 km/h
-          throttle: 0.86,
+          yaw: ring.yaw + 0.055,
+          pitch: 0.075,
+          roll: -0.35,
+          speed: 62.5, // ~225 km/h
+          throttle: 0.88,
           fuel: 86,
-          verticalSpeed: 3.6,
+          verticalSpeed: 3.8,
           windX: 3.2,
           windZ: 0.9,
           windDirDeg: 268,
@@ -354,95 +364,113 @@
         });
 
         gameState.mode = 'playing';
-        gameState.score = 5450;
+        gameState.score = 5850;
         gameState.timeRemaining = 178; // 02:58
         gameState.elapsedFlight = 62;
         forcedStorm = 0.0;
 
         syncAircraftMesh();
-        aircraft.seedTrailsForShot(-0.34, 0.86);
-        applyCameraMode('chase');
-
-        camera.fov = 58;
-        camera.updateProjectionMatrix();
+        aircraft.seedTrailsForShot(-0.35, 0.88);
         var camBack = new THREE.Vector3(0, 0, 1).applyQuaternion(physics.state.quaternion);
         var camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(physics.state.quaternion);
+        effects.airshowSmoke.seedForShot(
+          aircraft.getSmokeNozzleWorldPos(tmpNozzle),
+          camBack,
+          camRight,
+          -0.46,
+          1,
+          0.95
+        );
+
+        // Stage Ghost Rival visibly banking right through/beyond Ring 4 with cyan twin trails!
+        rival.setPoseForShot(0.326, -1.4, -0.36);
+
+        applyCameraMode('chase');
+        camera.fov = 55;
+        camera.updateProjectionMatrix();
+
+        // Poster-grade 3/4 hero chase framing: entire plane clear of bottom/right HUD panels,
+        // golden ring dead ahead, sweeping crimson-gold smoke & wingtip vapor trailing lower-left!
         camera.position
           .copy(planePos)
-          .addScaledVector(camBack, 18.2)
-          .addScaledVector(camRight, -1.6);
-        camera.position.y += 5.4;
+          .addScaledVector(camBack, 16.4)
+          .addScaledVector(camRight, -3.2);
+        camera.position.y += 4.3;
 
-        var lookPt = ring.position.clone().addScaledVector(rightDir, -6.2);
-        lookPt.y += 1.4;
-        camera.up.set(-Math.sin(-0.11), Math.cos(-0.11), 0);
+        var lookPt = ring.position.clone().addScaledVector(rightDir, -1.8);
+        lookPt.y += 3.2;
+        camera.up.set(-Math.sin(-0.08), Math.cos(-0.08), 0);
         camera.lookAt(lookPt);
 
         hud.setModeScreen('playing');
       } else if (mode === 'cockpit') {
-        // Leg 2 Storm Gorge Cockpit View:
-        // Lit 5-gauge dashboard + 3D windshield pillars + crimson/gold nose & prop blur,
-        // storm clouds & slanted rain streaks around the cockpit, glowing molten-gold
-        // Ring 6 dead ahead, LEG 2 STORM GORGE banner, live storm crosswind & fuel!
+        // LEG 2 STORM GORGE RIVETED COCKPIT:
+        // Riveted gunmetal 5-gauge dashboard + backlit annunciators + anchored 3D pillars
+        // + clean translucent prop blur disc + storm canopy raindrops on windshield glass,
+        // slanted rain streaks, brooding gorge, glowing Ring 6 & cyan Ghost Rival ahead!
         course.setProgressForShot(5, 14, 4);
-        var cRing = course.rings[5]; // Ring 6 (z = -2680, heart of Storm Gorge)
+        var cRing = course.rings[5]; // Ring 6 (z = -2680)
         var cBack = cRing.normal.clone().negate();
-        var cPos = cRing.position.clone().addScaledVector(cBack, 98);
-        cPos.y -= 9.5;
+        var cPos = cRing.position.clone().addScaledVector(cBack, 94);
+        cPos.y -= 8.8;
 
         physics.setPose({
           x: cPos.x,
           y: cPos.y,
           z: cPos.z,
-          yaw: cRing.yaw + 0.018,
-          pitch: 0.09,
+          yaw: cRing.yaw + 0.015,
+          pitch: 0.085,
           roll: 0.16,
-          speed: 57.8, // ~208 km/h
-          throttle: 0.82,
+          speed: 58.2, // ~210 km/h
+          throttle: 0.84,
           fuel: 74,
-          verticalSpeed: 2.6,
-          windX: 8.2,
+          verticalSpeed: 2.8,
+          windX: 8.4,
           windZ: 2.0,
           windDirDeg: 278,
           windKnots: 16,
           gustsEnabled: true,
           gustActive: true,
           inStorm: true,
-          stormIntensity: 0.56
+          stormIntensity: 0.62
         });
 
         gameState.mode = 'playing';
-        gameState.score = 7850;
+        gameState.score = 8150;
         gameState.timeRemaining = 148; // 02:28
         gameState.elapsedFlight = 92;
-        forcedStorm = 0.56;
+        forcedStorm = 0.62;
 
         syncAircraftMesh();
+        effects.airshowSmoke.setMode(1);
+        rival.setPoseForShot(0.492, -0.8, 0.24);
         applyCameraMode('cockpit');
         updateFlightCamera(0.016, true);
         hud.setModeScreen('playing');
       } else if (mode === 'valley') {
-        // High Sweeping Dusk Valley Panorama:
-        // Winding sunset-sparkling river with rocky/sandy banks, patchwork emerald/olive
-        // meadows, dense dark pines, shaded stratified mountain ridges & snow peaks,
-        // rising spiral thermal updraft column on sunlit slope, soft dusk clouds & hero plane!
+        // EPIC LIVING ALPINE VALLEY PANORAMA:
+        // Large, bold hero aircraft banking high above the river in foreground with sweeping
+        // crimson-gold smoke + vapor, overlooking Jinyun Hamlet's glowing chalet lights &
+        // stone lantern bridge, cascading cliffside waterfall + mist, 3 colorful glowing
+        // hot-air balloons, V-bird flock, spiral thermal column, starlight trail,
+        // Ghost Rival racing ahead, golden Ring 3 & warm sunset peaks!
         course.setProgressForShot(2, 5, 2);
         var vRing = course.rings[2]; // Ring 3 (z = -1380)
-        var vZ = -960;
-        var vX = terrain.getCanyonCenterX(vZ) - 56;
-        var vY = terrain.getCanyonFloorElevation(vZ) + 168;
+        var vZ = -1110;
+        var vX = terrain.getCanyonCenterX(vZ) - 48;
+        var vY = terrain.getCanyonFloorElevation(vZ) + 146;
 
         physics.setPose({
           x: vX,
           y: vY,
           z: vZ,
-          yaw: -0.10,
-          pitch: -0.02,
-          roll: -0.24,
-          speed: 62.5, // ~225 km/h
+          yaw: -0.13,
+          pitch: -0.03,
+          roll: -0.34,
+          speed: 63.0, // ~227 km/h
           throttle: 0.86,
           fuel: 91,
-          verticalSpeed: -1.6,
+          verticalSpeed: -1.4,
           windX: 2.8,
           windZ: 0.8,
           windDirDeg: 262,
@@ -452,39 +480,52 @@
         });
 
         gameState.mode = 'playing';
-        gameState.score = 2450;
+        gameState.score = 2650;
         gameState.timeRemaining = 206; // 03:26
         gameState.elapsedFlight = 34;
         forcedStorm = 0.0;
 
         syncAircraftMesh();
-        aircraft.seedTrailsForShot(-0.24, 0.82);
+        aircraft.seedTrailsForShot(-0.34, 0.86);
+        var vBack = new THREE.Vector3(0, 0, 1).applyQuaternion(physics.state.quaternion);
+        var vRight = new THREE.Vector3(1, 0, 0).applyQuaternion(physics.state.quaternion);
+        effects.airshowSmoke.seedForShot(
+          aircraft.getSmokeNozzleWorldPos(tmpNozzle),
+          vBack,
+          vRight,
+          -0.34,
+          1,
+          0.92
+        );
+        rival.setPoseForShot(0.240, +1.6, -0.26);
         applyCameraMode('chase');
 
-        camera.fov = 64;
+        camera.fov = 58;
         camera.updateProjectionMatrix();
-        camera.position.set(vX - 18, vY + 14, vZ + 38);
+        // Hero close-mid panoramic offset framing plane + smoke, Jinyun Hamlet, bridge, balloons, waterfall & Ring 3!
+        camera.position.set(vX - 11.8, vY + 8.4, vZ + 22.8);
         camera.up.set(0, 1, 0);
-        camera.lookAt(vRing.position.x + 18, vRing.position.y + 4, vRing.position.z - 250);
+        camera.lookAt(vRing.position.x + 6, vRing.position.y - 12, vRing.position.z - 220);
 
         hud.setModeScreen('playing');
       } else if (mode === 'victory') {
-        // Heroic Summit Runway Victory Shot:
-        // Hero-lit aircraft resting cleanly on the wet-sheen dark summit strip with glowing
-        // cyan & amber edge lights, ground blob shadow, open western alpine vista of layered
-        // snow peaks, blazing orange sunset & soft rosy clouds behind — zero blank wall!
+        // TRIUMPHANT SUMMIT LANDING FINALE:
+        // Complete hero aircraft resting cleanly on dark textured Summit Strip (nose-to-tail
+        // fully framed on left), glowing cyan/amber edge lights & 4-bulb PAPI lights,
+        // sculpted snow-capped layered alpine sunset ridges, twilight stars + shooting star,
+        // 3 celebratory fireworks bursts blossoming overhead, and crisp S-grade report card!
         course.setProgressForShot(12, 26, 4);
         var smt = terrain.SUMMIT_RUNWAY;
 
         physics.setPose({
-          x: smt.x - 1.5,
+          x: smt.x - 1.2,
           y: smt.y + aircraft.GEAR_HEIGHT,
           z: smt.zStart - 190,
-          yaw: 0.08,
+          yaw: 0.10,
           pitch: 0.01,
           roll: 0.0,
           speed: 0,
-          throttle: 0.20,
+          throttle: 0.22,
           fuel: 58,
           onGround: true,
           verticalSpeed: 0,
@@ -492,21 +533,24 @@
         });
 
         gameState.mode = 'victory';
-        gameState.score = 14850;
-        gameState.elapsedFlight = 118; // 01:58
+        gameState.score = 16450;
+        gameState.elapsedFlight = 118; // 01:58 (10s faster than 128s Rival par!)
         gameState.timeRemaining = TIME_LIMIT_SECONDS - 118;
         forcedStorm = 0.0;
 
         syncAircraftMesh();
         aircraft.resetTrails();
+        rival.setVisible(false);
+        effects.airshowSmoke.reset(aircraft.getSmokeNozzleWorldPos(tmpNozzle));
+        effects.fireworks.stageVictoryShot(smt);
         applyCameraMode('chase');
 
-        camera.fov = 56;
+        camera.fov = 54;
         camera.updateProjectionMatrix();
         var p = physics.state.position;
-        camera.position.set(p.x + 12.8, p.y + 3.4, p.z + 15.0);
+        camera.position.set(p.x + 16.0, p.y + 4.0, p.z + 17.8);
         camera.up.set(0, 1, 0);
-        camera.lookAt(p.x + 3.6, p.y + 3.1, p.z - 34.0);
+        camera.lookAt(p.x + 5.8, p.y + 3.9, p.z - 34.0);
 
         hud.populateVictory({
           grade: 'S',
@@ -514,19 +558,31 @@
           elapsedSeconds: 118,
           ringsCleared: 12,
           maxCombo: 4,
+          rivalDelta: -10.0,
           starsCollected: 26,
           totalStars: course.TOTAL_STARS,
           touchdownKmh: 138,
           touchdownSink: 2.4,
-          score: 14850
+          score: 16450
         });
         hud.setModeScreen('victory');
       }
 
-      // Deterministic visual settle pass so sky, river, storm rain, rings, thermals, shadow & HUD align
+      // Deterministic settle pass so sky, river, world-life, flare, smoke, PAPI & HUD align perfectly
+      var papiInfo = terrain.updatePapiLights(
+        mode === 'victory'
+          ? new THREE.Vector3(terrain.SUMMIT_RUNWAY.x, terrain.SUMMIT_RUNWAY.y + 34, terrain.SUMMIT_RUNWAY.zStart + 320)
+          : physics.state.position
+      );
       terrain.update(0.016, gameState.worldTime, camera.position, physics.state.windX, physics.state.position, forcedStorm);
+      worldLife.update(0.016, gameState.worldTime, camera.position, forcedStorm);
       course.update(0.016, gameState.worldTime, physics.state.position, physics.state.position, false);
       aircraft.updateVisuals(0.016, gameState.worldTime, physics.state, terrain);
+      effects.update(0.0, {
+        camera: camera,
+        stormMix: forcedStorm,
+        isVictory: false
+      });
 
       if (gameState.mode === 'playing') {
         hud.update({
@@ -534,8 +590,12 @@
           camera: camera,
           course: course,
           terrain: terrain,
+          rival: rival,
+          papiInfo: papiInfo,
+          smokeMode: effects.airshowSmoke.getMode(),
           score: gameState.score,
           timeRemaining: gameState.timeRemaining,
+          worldTime: gameState.worldTime,
           isCockpit: gameState.cameraMode === 'cockpit',
           width: window.innerWidth,
           height: window.innerHeight
@@ -573,6 +633,12 @@
         }
       } else if (code === 'KeyC' && gameState.mode === 'playing') {
         applyCameraMode(gameState.cameraMode === 'chase' ? 'cockpit' : 'chase');
+      } else if (code === 'KeyX' && gameState.mode === 'playing') {
+        audio.unlock();
+        var sm = effects.airshowSmoke.cycleMode();
+        audio.playSmokeToggle(sm.id > 0);
+        hud.setSmokeMode(sm);
+        hud.pushToast('AIRSHOW SMOKE · ' + sm.name, sm.id > 0 ? 'star' : '');
       } else if (code === 'KeyP' || code === 'Escape') {
         if (gameState.mode === 'playing' || gameState.mode === 'pause') {
           togglePause();
@@ -643,12 +709,13 @@
       physics.resetToValleyStrip(0.22);
       syncAircraftMesh();
       course.reset();
+      rival.setPoseForShot(0.24, 0, -0.22);
       hud.setModeScreen('title');
       updateTitleCamera(0);
     }
 
     // ======================================================================
-    // Animation Loop
+    // Main Animation Loop
     // ======================================================================
     var lastTimestamp = performance.now();
 
@@ -665,15 +732,17 @@
         gameState.worldTime += dt;
         updateTitleCamera(gameState.worldTime);
         terrain.update(dt, gameState.worldTime, camera.position, 0, camera.position, 0);
+        worldLife.update(dt, gameState.worldTime, camera.position, 0);
         course.update(dt, gameState.worldTime, physics.state.position, physics.state.position, false);
         aircraft.updateVisuals(dt, gameState.worldTime, physics.state, terrain);
-        audio.update(dt, physics.state, false);
+        effects.update(dt, { camera: camera, stormMix: 0, isVictory: false });
+        audio.update(dt, physics.state, false, false);
         renderer.render(scene, camera);
         return;
       }
 
       if (gameState.mode === 'pause') {
-        audio.update(dt, physics.state, false);
+        audio.update(dt, physics.state, false, false);
         renderer.render(scene, camera);
         return;
       }
@@ -692,10 +761,7 @@
           return;
         }
 
-        // Check thermal updraft column beneath/around aircraft
         var thermalInfo = course.checkThermalLift(physics.state.position);
-
-        // Step Flight Physics (with thermals, wind/storm, fuel, and terrain skim)
         var physRes = physics.step(
           dt,
           input,
@@ -715,10 +781,15 @@
           audio.playSkimTick();
           hud.pushToast('⚡ CANYON SKIM +75');
         }
+        if (physRes.nearMissTick) {
+          gameState.score += 100;
+          audio.playNearMiss();
+          hud.pushToast('✦ CLIFF NEAR MISS +100', 'nearmiss');
+        }
 
         if (physRes.event === 'touchdown') {
           audio.playTouchdown();
-          hud.pushToast(physRes.landingReport.rating + ' +' + physRes.landingReport.bonus);
+          hud.pushToast(physRes.landingReport.rating + ' +' + physRes.landingReport.bonus, 'perfect');
         } else if (physRes.event === 'victory') {
           triggerVictory(physRes.landingReport);
           renderer.render(scene, camera);
@@ -729,7 +800,6 @@
           return;
         }
 
-        // Step Course Rings, Starlight Fuel Pickups & Thermals
         var courseEv = course.update(
           dt,
           gameState.worldTime,
@@ -742,16 +812,19 @@
           var rp = courseEv.ringPassed;
           gameState.score += rp.points;
           audio.playRingPass(rp.ringNumber, rp.perfect, rp.combo);
+          effects.spawnShockwave(rp.position, rp.yaw, rp.radius, rp.perfect);
           var qualityTag = rp.perfect
             ? (rp.combo >= 2 ? ' PERFECT ×' + rp.combo + ' +' : ' PERFECT +')
             : ' GOOD +';
-          hud.pushToast('RING ' + String(rp.ringNumber).padStart(2, '0') + qualityTag + rp.points);
+          hud.pushToast(
+            'RING ' + String(rp.ringNumber).padStart(2, '0') + qualityTag + rp.points,
+            rp.perfect ? 'perfect' : ''
+          );
           if (courseEv.allRingsComplete) {
-            hud.pushToast('ALL 12 RINGS CLEARED · LAND ON SUMMIT!', 'star');
+            hud.pushToast('ALL 12 RINGS CLEARED · FOLLOW PAPI TO SUMMIT!', 'star');
           }
         }
 
-        // Announce Named Leg Transitions
         var activeLeg = course.getLegForProgress(course.getRingsCleared(), physics.state.position.z);
         if (activeLeg && activeLeg.id !== gameState.currentLegId) {
           gameState.currentLegId = activeLeg.id;
@@ -765,8 +838,17 @@
           hud.pushToast('✦ STARLIGHT +150 · +5% FUEL', 'star');
         }
 
-        // Update Camera, World, Storm Front, Aircraft FX, Audio & HUD
+        // Update Holographic Ghost Rival
+        var rivalEv = rival.update(dt, gameState.elapsedFlight, physics.state.position, true);
+        if (rivalEv.passedRival) {
+          gameState.score += 250;
+          audio.playRivalPass();
+          hud.pushToast('🏁 PASSED KESTREL-02! +250', 'perfect');
+        }
+
+        // Update Camera, Terrain, PAPI Lights, World Life, Aircraft, VFX, Audio & HUD
         updateFlightCamera(dt, false);
+        var papiInfo = terrain.updatePapiLights(physics.state.position);
         var stormState = terrain.update(
           dt,
           gameState.worldTime,
@@ -777,16 +859,33 @@
         if (stormState && stormState.lightningFlash) {
           audio.playThunder();
         }
+        worldLife.update(dt, gameState.worldTime, camera.position, stormState ? stormState.stormIntensity : 0);
         aircraft.updateVisuals(dt, gameState.worldTime, physics.state, terrain);
-        audio.update(dt, physics.state, true);
+
+        tmpSide.set(1, 0, 0).applyQuaternion(physics.state.quaternion).normalize();
+        effects.update(dt, {
+          camera: camera,
+          stormMix: stormState ? stormState.stormIntensity : 0,
+          isVictory: false,
+          tailPos: aircraft.getSmokeNozzleWorldPos(tmpNozzle),
+          sideVec: tmpSide,
+          isAirborne: !physics.state.onGround,
+          speed: physics.state.speed
+        });
+
+        audio.update(dt, physics.state, true, gameState.cameraMode === 'cockpit');
 
         hud.update({
           state: physics.state,
           camera: camera,
           course: course,
           terrain: terrain,
+          rival: rival,
+          papiInfo: papiInfo,
+          smokeMode: effects.airshowSmoke.getMode(),
           score: gameState.score,
           timeRemaining: gameState.timeRemaining,
+          worldTime: gameState.worldTime,
           isCockpit: gameState.cameraMode === 'cockpit',
           width: window.innerWidth,
           height: window.innerHeight
@@ -800,16 +899,24 @@
         gameState.worldTime += dt;
         updateVictoryCamera(gameState.worldTime);
         terrain.update(dt, gameState.worldTime, camera.position, 0, physics.state.position, 0);
+        worldLife.update(dt, gameState.worldTime, camera.position, 0);
         course.update(dt, gameState.worldTime, physics.state.position, physics.state.position, false);
         aircraft.updateVisuals(dt, gameState.worldTime, physics.state, terrain);
-        audio.update(dt, physics.state, false);
+        effects.update(dt, {
+          camera: camera,
+          stormMix: 0,
+          isVictory: true,
+          onFireworkPop: audio.playFireworkPop
+        });
+        audio.update(dt, physics.state, false, false);
         renderer.render(scene, camera);
         return;
       }
 
       gameState.worldTime += dt;
       terrain.update(dt, gameState.worldTime, camera.position, 0, physics.state.position, 0);
-      audio.update(dt, physics.state, false);
+      worldLife.update(dt, gameState.worldTime, camera.position, 0);
+      audio.update(dt, physics.state, false, false);
       renderer.render(scene, camera);
     }
 

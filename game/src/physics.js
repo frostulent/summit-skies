@@ -61,13 +61,14 @@
       pitchInput: 0,
       rollInput: 0,
       isBraking: false,
+      flapsDeployed: false,
 
       // Fuel system
       fuel: 100.0,        // 0..100 %
       lowFuel: false,
       fuelOut: false,
 
-      // Flight regimes, wind, storm, thermals & skim
+      // Flight regimes, wind, storm, thermals, skim & cliff near-miss
       onGround: true,
       hasTakenOff: false,
       isStalling: false,
@@ -84,6 +85,7 @@
       inThermal: false,
       thermalStrength: 0,
       isSkimming: false,
+      isNearMiss: false,
 
       // Landing evaluation
       landingRollout: false,
@@ -94,6 +96,7 @@
       gustPhase: 0,
       thermalScoreAccum: 0,
       skimScoreAccum: 0,
+      nearMissCooldown: 0,
       dryGlideTimer: 0
     };
 
@@ -134,6 +137,7 @@
       state.pitchInput = 0;
       state.rollInput = 0;
       state.isBraking = false;
+      state.flapsDeployed = false;
 
       state.fuel = 100.0;
       state.lowFuel = false;
@@ -154,6 +158,7 @@
       state.inThermal = false;
       state.thermalStrength = 0;
       state.isSkimming = false;
+      state.isNearMiss = false;
 
       state.landingRollout = false;
       state.rolloutTimer = 0;
@@ -161,6 +166,7 @@
       state.gustPhase = 0;
       state.thermalScoreAccum = 0;
       state.skimScoreAccum = 0;
+      state.nearMissCooldown = 0;
       state.dryGlideTimer = 0;
 
       syncTransform();
@@ -202,12 +208,14 @@
       state.inThermal = !!opts.inThermal;
       state.thermalStrength = opts.inThermal ? 0.8 : 0;
       state.isSkimming = !!opts.isSkimming;
+      state.isNearMiss = !!opts.isNearMiss;
 
       state.landingRollout = false;
       state.rolloutTimer = 0;
       state.pitchInput = opts.pitchInput || 0;
       state.rollInput = opts.rollInput || 0;
       state.isBraking = !!opts.isBraking;
+      state.flapsDeployed = !!opts.flapsDeployed;
 
       syncTransform();
       forwardVec.set(0, 0, -1).applyQuaternion(state.quaternion);
@@ -361,6 +369,7 @@
 
       var thermalBonusTick = false;
       var skimBonusTick = false;
+      var nearMissTick = false;
 
       // ---- 1. Combine Keyboard & Mouse Controls ----
       var keyPitch = (input.pitchUp ? 1 : 0) - (input.pitchDown ? 1 : 0);
@@ -381,6 +390,7 @@
       state.pitchInput = pitchCmd;
       state.rollInput = rollCmd;
       state.isBraking = !!input.brake;
+      state.flapsDeployed = !!input.brake || (!state.onGround && ringsCleared >= 12 && state.speed < 52);
 
       // ---- 2. Landing Rollout Mode ----
       if (state.landingRollout) {
@@ -576,7 +586,9 @@
       state.altitudeMSL = state.position.y;
       state.altitudeAGL = Math.max(0, state.position.y - (surfaceY + GEAR_H));
 
-      // Low-altitude canyon / river skim bonus
+      // Low-altitude canyon / river skim & cliffside near-miss bonuses
+      state.nearMissCooldown = Math.max(0, state.nearMissCooldown - h);
+      state.isNearMiss = false;
       if (!state.onGround && !onValley && !onSummit && state.altitudeAGL < 24 && state.speed > 40) {
         state.isSkimming = true;
         state.skimScoreAccum += h;
@@ -587,6 +599,19 @@
       } else {
         state.isSkimming = false;
         state.skimScoreAccum = 0;
+      }
+
+      if (!state.onGround && !onValley && !onSummit && state.speed > 45 && state.altitudeAGL >= 10) {
+        var hLeft = terrain.getHeightAt(state.position.x - 24, state.position.z - 12);
+        var hRight = terrain.getHeightAt(state.position.x + 24, state.position.z - 12);
+        var sideClear = Math.min(state.position.y - hLeft, state.position.y - hRight);
+        if (sideClear < 14 && sideClear > 1.2) {
+          state.isNearMiss = true;
+          if (state.nearMissCooldown <= 0) {
+            state.nearMissCooldown = 2.4;
+            nearMissTick = true;
+          }
+        }
       }
 
       if (!state.onGround) {
@@ -663,7 +688,8 @@
       return {
         event: 'none',
         thermalBonusTick: thermalBonusTick,
-        skimBonusTick: skimBonusTick
+        skimBonusTick: skimBonusTick,
+        nearMissTick: nearMissTick
       };
     }
 
