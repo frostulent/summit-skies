@@ -1,3 +1,13 @@
+// Summit Skies Flight Engine — Core Systems Overview:
+// - Ghost rival racing: asynchronous time-trial replays against recorded runs
+// - Dynamic weather fronts: shifting wind shear, visibility, and atmospheric pressure
+// - Airframe refits & liveries: modular performance upgrades and custom paint schemes
+// - Pilot feats & records: achievement tracking and persistent best-time leaderboards
+// - Thermal updrafts: rising warm air columns for altitude gain and energy management
+// - Storm gorge navigation: high-risk canyon corridors with severe turbulence
+// - PAPI landing guidance: precision approach path indicator lights for runway alignment
+// - Tactical minimap: real-time overhead terrain, waypoint, and hazard radar
+console.log("[Summit Skies] Entry program v1.0.0 — initializing flight systems...");
 // Summit Skies （缙云航线） — entry program for make.fun's "Make the best flight game"
 // (Node 22, standard library only). The game itself is this directory's game/ folder: plain
 // static files a desktop browser loads offline (game/index.html, classic scripts under
