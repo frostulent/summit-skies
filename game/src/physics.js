@@ -1,8 +1,9 @@
 /* ==========================================================================
-   SUMMIT SKIES · 缙云航线 — Arcade-Real Flight Physics Model
+   SUMMIT SKIES · 缙云航线 — Arcade-Real Flight Physics, Wind, Thermals & Fuel
    Simulates airspeed, throttle/thrust, aerodynamic drag & airbrake, gravity
-   energy exchange in climbs/dives, speed-dependent lift, stall buffet and
-   nose drop, coordinated banked turns, upper-canyon crosswind gusts,
+   energy exchange, speed-dependent lift, stall buffet & nose drop, banked
+   coordinated turns, valley/storm-gorge wind & gusts, rising thermal column
+   lift, throttle-linked fuel burn & exhaustion, low-altitude canyon skimming,
    valley runway takeoff, terrain collision, and judged summit landing.
    ========================================================================== */
 
@@ -28,13 +29,11 @@
   }
 
   function normalizeAngleDeg(deg) {
-    var d = ((deg % 360) + 360) % 360;
-    return d;
+    return ((deg % 360) + 360) % 360;
   }
 
   function shortestAngleDiffDeg(a, b) {
-    var d = ((a - b + 540) % 360) - 180;
-    return d;
+    return ((a - b + 540) % 360) - 180;
   }
 
   SS.createFlightPhysics = function (terrain, gearHeight) {
@@ -63,23 +62,39 @@
       rollInput: 0,
       isBraking: false,
 
-      // Flight regimes & warnings
+      // Fuel system
+      fuel: 100.0,        // 0..100 %
+      lowFuel: false,
+      fuelOut: false,
+
+      // Flight regimes, wind, storm, thermals & skim
       onGround: true,
       hasTakenOff: false,
       isStalling: false,
       stallWarning: false,
       gustsEnabled: false,
       gustActive: false,
-      windX: 0,           // m/s lateral wind
-      windKnots: 0,
+      inStorm: false,
+      stormIntensity: 0,
+      windX: 0,           // m/s lateral wind (+east)
+      windZ: 0,           // m/s longitudinal wind (+south)
+      windKnots: 5,
+      windDirDeg: 270,    // Direction wind is blowing FROM (deg)
+
+      inThermal: false,
+      thermalStrength: 0,
+      isSkimming: false,
 
       // Landing evaluation
       landingRollout: false,
       rolloutTimer: 0,
       landingReport: null,
 
-      // Internal timers
-      gustPhase: 0
+      // Internal accumulators
+      gustPhase: 0,
+      thermalScoreAccum: 0,
+      skimScoreAccum: 0,
+      dryGlideTimer: 0
     };
 
     var forwardVec = new THREE.Vector3();
@@ -88,6 +103,17 @@
       state.euler.set(state.pitch, state.yaw, state.roll, 'YXZ');
       state.quaternion.setFromEuler(state.euler);
       state.headingDeg = normalizeAngleDeg((-state.yaw * 180) / Math.PI);
+    }
+
+    function computeWindTelemetry() {
+      var spd = Math.sqrt(state.windX * state.windX + state.windZ * state.windZ);
+      state.windKnots = Math.round(spd * 1.94384);
+      if (spd > 0.2) {
+        // Aviation convention: direction wind is blowing FROM (North = -Z = 0 deg, East = +X = 90 deg)
+        var fromX = -state.windX;
+        var fromZ = -state.windZ;
+        state.windDirDeg = Math.round(normalizeAngleDeg((Math.atan2(fromX, -fromZ) * 180) / Math.PI));
+      }
     }
 
     function resetToValleyStrip(autoThrottle) {
@@ -109,21 +135,41 @@
       state.rollInput = 0;
       state.isBraking = false;
 
+      state.fuel = 100.0;
+      state.lowFuel = false;
+      state.fuelOut = false;
+
       state.onGround = true;
       state.hasTakenOff = false;
       state.isStalling = false;
       state.stallWarning = false;
       state.gustsEnabled = false;
       state.gustActive = false;
-      state.windX = 0;
-      state.windKnots = 0;
+      state.inStorm = false;
+      state.stormIntensity = 0;
+      state.windX = 2.4;
+      state.windZ = 0.8;
+      computeWindTelemetry();
+
+      state.inThermal = false;
+      state.thermalStrength = 0;
+      state.isSkimming = false;
 
       state.landingRollout = false;
       state.rolloutTimer = 0;
       state.landingReport = null;
       state.gustPhase = 0;
+      state.thermalScoreAccum = 0;
+      state.skimScoreAccum = 0;
+      state.dryGlideTimer = 0;
 
       syncTransform();
+    }
+
+    function addFuel(amount) {
+      if (state.fuelOut) return;
+      state.fuel = clamp(state.fuel + amount, 0, 100);
+      state.lowFuel = state.fuel <= 22 && state.fuel > 0;
     }
 
     // Pose aircraft directly in mid-air or on a runway (for deterministic shot modes)
@@ -141,8 +187,22 @@
       state.stallWarning = !!opts.stallWarning;
       state.gustsEnabled = !!opts.gustsEnabled;
       state.gustActive = !!opts.gustActive;
-      state.windX = opts.windX || 0;
-      state.windKnots = Math.round(Math.abs(state.windX) * 1.94384);
+      state.inStorm = !!opts.inStorm;
+      state.stormIntensity = opts.stormIntensity !== undefined ? opts.stormIntensity : (state.inStorm ? 0.85 : 0);
+      state.windX = opts.windX !== undefined ? opts.windX : 3.2;
+      state.windZ = opts.windZ !== undefined ? opts.windZ : 1.1;
+      computeWindTelemetry();
+      if (opts.windDirDeg !== undefined) state.windDirDeg = opts.windDirDeg;
+      if (opts.windKnots !== undefined) state.windKnots = opts.windKnots;
+
+      state.fuel = opts.fuel !== undefined ? opts.fuel : 84;
+      state.lowFuel = state.fuel <= 22 && state.fuel > 0;
+      state.fuelOut = state.fuel <= 0;
+
+      state.inThermal = !!opts.inThermal;
+      state.thermalStrength = opts.inThermal ? 0.8 : 0;
+      state.isSkimming = !!opts.isSkimming;
+
       state.landingRollout = false;
       state.rolloutTimer = 0;
       state.pitchInput = opts.pitchInput || 0;
@@ -165,7 +225,6 @@
       var bankDeg = Math.abs((state.roll * 180) / Math.PI);
       var centerOffset = Math.abs(state.position.x - terrain.SUMMIT_RUNWAY.x);
 
-      // Fail conditions for an unsafe / hard landing
       if (sinkRate > 10.8) {
         return {
           ok: false,
@@ -199,7 +258,6 @@
         };
       }
 
-      // Compute landing quality & bonus points
       var qualityScore = 0;
       if (speedKmh <= 155) qualityScore += 40;
       else if (speedKmh <= 185) qualityScore += 28;
@@ -234,12 +292,75 @@
       };
     }
 
-    function step(dt, input, ringsCleared, elapsedTime) {
+    // ---- Wind & Storm Gorge Gust Model ----
+    function updateWindAndStorm(h, elapsedTime, ringsCleared) {
+      var stormMix = terrain.getStormIntensityAt ? terrain.getStormIntensityAt(state.position.z) : 0;
+      state.stormIntensity = stormMix;
+      state.inStorm = stormMix > 0.22 && !state.onGround;
+      state.gustsEnabled = state.inStorm || ringsCleared >= 4;
+
+      if (state.onGround) {
+        state.windX = 2.2 + Math.sin(elapsedTime * 0.4) * 0.8;
+        state.windZ = 0.9;
+        state.gustActive = false;
+        computeWindTelemetry();
+        return;
+      }
+
+      state.gustPhase += h;
+      var summitCalm = 1 - clamp((-5450 - state.position.z) / 380, 0, 0.72);
+
+      if (stormMix > 0.15) {
+        // Leg 2 Storm Gorge: stronger shifting crosswinds & gusts
+        var wA = Math.sin(elapsedTime * 0.68) * 0.68;
+        var wB = Math.sin(elapsedTime * 1.62 + 1.4) * 0.56;
+        var burst = Math.pow(Math.max(0, Math.sin(elapsedTime * 0.42 - 0.3)), 3);
+        var stormWindX = ((wA + wB) * 7.8 + burst * 9.5) * (0.55 + stormMix * 0.45);
+        state.windX = lerp(state.windX, stormWindX, clamp(h * 2.5, 0, 1));
+        state.windZ = lerp(state.windZ, 2.4 + Math.cos(elapsedTime * 0.52) * 2.2, clamp(h * 2.5, 0, 1));
+        state.gustActive = Math.abs(state.windX) > 6.2;
+      } else if (ringsCleared >= 8) {
+        // Leg 3 Summit Approach: steady high-alpine ridge breeze easing on final
+        var ridgeX = (Math.sin(elapsedTime * 0.54) * 5.2 + Math.sin(elapsedTime * 1.18) * 2.4) * summitCalm;
+        state.windX = lerp(state.windX, ridgeX, clamp(h * 2.2, 0, 1));
+        state.windZ = lerp(state.windZ, 1.5 * summitCalm, clamp(h * 2.2, 0, 1));
+        state.gustActive = Math.abs(state.windX) > 6.6;
+      } else {
+        // Leg 1 Valley Run: light scenic canyon breeze
+        var valleyX = 2.6 + Math.sin(elapsedTime * 0.45) * 1.4;
+        state.windX = lerp(state.windX, valleyX, clamp(h * 2.0, 0, 1));
+        state.windZ = lerp(state.windZ, 1.0 + Math.cos(elapsedTime * 0.35) * 0.6, clamp(h * 2.0, 0, 1));
+        state.gustActive = false;
+      }
+
+      computeWindTelemetry();
+    }
+
+    // ---- Fuel Consumption System ----
+    function updateFuelSystem(h) {
+      if (state.landingRollout) return;
+      var burnRate = state.onGround
+        ? 0.05 + state.throttle * 0.14
+        : 0.14 + state.throttle * 0.44;
+      state.fuel = clamp(state.fuel - burnRate * h, 0, 100);
+      state.lowFuel = state.fuel <= 22 && state.fuel > 0;
+      state.fuelOut = state.fuel <= 0;
+      if (state.fuelOut) {
+        state.throttle = 0;
+        if (!state.onGround) {
+          state.dryGlideTimer += h;
+        }
+      } else {
+        state.dryGlideTimer = 0;
+      }
+    }
+
+    function step(dt, input, ringsCleared, elapsedTime, thermalInfo) {
       var h = Math.min(dt, 0.05);
       state.prevPosition.copy(state.position);
 
-      // Activate canyon crosswind gusts after Ring 7
-      state.gustsEnabled = ringsCleared >= 7;
+      var thermalBonusTick = false;
+      var skimBonusTick = false;
 
       // ---- 1. Combine Keyboard & Mouse Controls ----
       var keyPitch = (input.pitchUp ? 1 : 0) - (input.pitchDown ? 1 : 0);
@@ -261,7 +382,7 @@
       state.rollInput = rollCmd;
       state.isBraking = !!input.brake;
 
-      // ---- 2. Landing Rollout Mode (after clean summit touchdown) ----
+      // ---- 2. Landing Rollout Mode ----
       if (state.landingRollout) {
         state.rolloutTimer += h;
         state.throttle = Math.max(0, state.throttle - h * 0.9);
@@ -270,13 +391,14 @@
         state.roll = lerp(state.roll, 0.0, clamp(h * 8, 0, 1));
         state.yaw = lerp(state.yaw, 0.0, clamp(h * 2.5, 0, 1));
         state.verticalSpeed = 0;
+        state.inThermal = false;
+        state.isSkimming = false;
 
         syncTransform();
         forwardVec.set(0, 0, -1).applyQuaternion(state.quaternion);
         state.velocity.copy(forwardVec).multiplyScalar(state.speed);
         state.position.addScaledVector(state.velocity, h);
         state.position.y = terrain.SUMMIT_RUNWAY.y + GEAR_H;
-        // Keep safely within summit asphalt width on rollout
         state.position.x = clamp(
           state.position.x,
           terrain.SUMMIT_RUNWAY.x - terrain.SUMMIT_RUNWAY.width * 0.44,
@@ -291,48 +413,33 @@
         return { event: 'none' };
       }
 
-      // ---- 3. Throttle & Braking ----
-      if (input.throttleUp) {
-        state.throttle = clamp(state.throttle + h * 0.62, 0, 1);
+      // ---- 3. Throttle, Braking & Fuel Burn ----
+      if (!state.fuelOut) {
+        if (input.throttleUp) {
+          state.throttle = clamp(state.throttle + h * 0.62, 0, 1);
+        }
+        if (input.brake) {
+          state.throttle = clamp(state.throttle - h * 0.72, 0, 1);
+        }
       }
-      if (input.brake) {
-        state.throttle = clamp(state.throttle - h * 0.72, 0, 1);
-      }
+      updateFuelSystem(h);
 
-      // ---- 4. Crosswind Gust Model (Upper Gorge) ----
-      if (state.gustsEnabled && !state.onGround) {
-        state.gustPhase += h;
-        var waveA = Math.sin(elapsedTime * 0.62) * 0.65;
-        var waveB = Math.sin(elapsedTime * 1.48 + 1.7) * 0.55;
-        var burst = Math.pow(Math.max(0, Math.sin(elapsedTime * 0.37 - 0.5)), 3);
-        var rawWind = (waveA + waveB) * 7.5 + burst * 11.5;
-        // Fade gusts gently when right over the summit threshold so landing stays fair
-        var summitCalm = 1 - clamp((-5450 - state.position.z) / 380, 0, 0.65);
-        state.windX = rawWind * summitCalm;
-        state.windKnots = Math.round(Math.abs(state.windX) * 1.94384);
-        state.gustActive = Math.abs(state.windX) > 6.8;
-      } else {
-        state.windX = lerp(state.windX, 0, clamp(h * 3, 0, 1));
-        state.windKnots = Math.round(Math.abs(state.windX) * 1.94384);
-        state.gustActive = false;
-      }
+      // ---- 4. Wind & Storm Gorge Gust Model ----
+      updateWindAndStorm(h, elapsedTime, ringsCleared);
 
       // ---- 5. Ground Handling vs Airborne Flight Dynamics ----
       var onValley = terrain.isOnRunway(state.position.x, state.position.z, terrain.VALLEY_RUNWAY, 6, 12);
       var onSummit = terrain.isOnRunway(state.position.x, state.position.z, terrain.SUMMIT_RUNWAY, 8, 16);
 
       if (state.onGround) {
-        // Ground acceleration & braking
-        var groundThrust = state.throttle * 27.5;
+        var groundThrust = state.fuelOut ? 0 : state.throttle * 27.5;
         var rollingDrag = 1.15 + state.speed * 0.055 + (input.brake ? 16.0 : 0);
         state.speed = clamp(state.speed + (groundThrust - rollingDrag) * h, 0, 56);
 
-        // Ground nosewheel steering
         var steerRate = rollCmd * -0.78 * clamp(state.speed / 16, 0.15, 1);
         state.yaw += steerRate * h;
         state.roll = lerp(state.roll, 0, clamp(h * 8, 0, 1));
 
-        // Rotation & Liftoff
         if (state.speed >= TAKEOFF_SPEED && pitchCmd > 0.15) {
           state.pitch = clamp(state.pitch + pitchCmd * 0.82 * h, 0, 0.34);
           if (state.pitch > 0.08) {
@@ -340,7 +447,6 @@
             state.hasTakenOff = true;
           }
         } else if (state.speed >= 43.5 && state.throttle > 0.65) {
-          // Gentle natural liftoff if running fast down the valley strip
           state.pitch = 0.12;
           state.onGround = false;
           state.hasTakenOff = true;
@@ -359,7 +465,6 @@
             ? terrain.SUMMIT_RUNWAY.y
             : terrain.getHeightAt(state.position.x, state.position.z);
 
-        // If plane rolled off the end of the valley strip at decent speed, become airborne
         if (state.onGround && !onValley && !onSummit) {
           if (state.speed >= TAKEOFF_SPEED * 0.9) {
             state.onGround = false;
@@ -374,39 +479,37 @@
         state.verticalSpeed = 0;
         state.isStalling = false;
         state.stallWarning = false;
+        state.inThermal = false;
+        state.thermalStrength = 0;
+        state.isSkimming = false;
       } else {
         // ---- AIRBORNE FLIGHT MODEL ----
         var speedAuthority = clamp((state.speed - 14) / 34, 0.28, 1.12);
 
-        // Roll control with gentle natural stability
         var rollRate = -rollCmd * 1.95 * speedAuthority;
         if (Math.abs(rollCmd) < 0.04) {
-          // Subtle dihedral self-leveling when stick released
           state.roll = lerp(state.roll, 0, clamp(h * 0.85, 0, 1));
         } else {
           state.roll = clamp(state.roll + rollRate * h, -MAX_ROLL, MAX_ROLL);
         }
 
-        // Crosswind gust induces slight bank perturbation
-        if (state.gustActive) {
-          var gustRollTorque = (state.windX / 16) * 0.22 * Math.sin(elapsedTime * 2.4);
+        // Crosswind & storm turbulence bank perturbations
+        if (state.gustActive || state.inStorm) {
+          var gustRollTorque = (state.windX / 15) * (state.inStorm ? 0.26 : 0.18) * Math.sin(elapsedTime * 2.5);
           state.roll = clamp(state.roll + gustRollTorque * h, -MAX_ROLL, MAX_ROLL);
         }
 
-        // Coordinated turn yaw rate from wing bank angle
         var turnFactor = 0.94 * clamp(52 / Math.max(state.speed, 26), 0.72, 1.25);
         state.yaw += Math.sin(state.roll) * turnFactor * h;
 
-        // Pitch control
         var pitchRate = pitchCmd * 1.26 * speedAuthority;
         state.pitch = clamp(state.pitch + pitchRate * h, -MAX_PITCH, MAX_PITCH);
         if (Math.abs(pitchCmd) < 0.04) {
-          // Slight pitch trim damping toward gentle level flight
           state.pitch = lerp(state.pitch, 0.0, clamp(h * 0.28, 0, 1));
         }
 
-        // Airspeed: thrust, parasitic drag, induced bank drag, airbrake, and gravity
-        var thrustAccel = 4.2 + state.throttle * 26.8;
+        // Airspeed: engine thrust (0 if fuel exhausted), drag, airbrake, gravity
+        var thrustAccel = state.fuelOut ? 0.0 : (4.2 + state.throttle * 26.8);
         var baseDrag = 0.00425 * state.speed * state.speed;
         var bankDrag = Math.abs(Math.sin(state.roll)) * 3.8;
         var brakeDrag = input.brake ? 13.5 + state.speed * 0.14 : 0;
@@ -415,32 +518,48 @@
         var netAccel = thrustAccel - baseDrag - bankDrag - brakeDrag + gravityAlongPath;
         state.speed = clamp(state.speed + netAccel * h, 14, MAX_SPEED);
 
-        // Lift & Stall Mechanics
+        // Lift, Stall & Thermal Updraft Column Boost
         var liftRatio = clamp(Math.pow(state.speed / STALL_SPEED, 2), 0, 1.4);
         state.stallWarning = state.speed < STALL_WARN_SPEED;
         state.isStalling = state.speed < STALL_SPEED;
 
         var stallSink = 0;
         if (state.isStalling) {
-          // Aerodynamic stall: nose drops to regain speed & sink rate rises
           state.pitch = lerp(state.pitch, -0.44, clamp(h * 1.9, 0, 1));
           stallSink = -(1 - clamp(liftRatio, 0, 1)) * 17.5;
         } else {
-          // Gentle gravity sag during steep banks without back-stick
           var bankLiftLoss = Math.max(0, 1 - Math.cos(state.roll)) * 3.4;
           stallSink = -bankLiftLoss;
+        }
+
+        // Thermal column updraft lift
+        var thermalLiftY = 0;
+        if (thermalInfo && thermalInfo.active) {
+          state.inThermal = true;
+          state.thermalStrength = thermalInfo.strength;
+          thermalLiftY = 9.8 * thermalInfo.strength;
+          // Small energy cushion in a thermal
+          state.speed = clamp(state.speed + 2.4 * thermalInfo.strength * h, 14, MAX_SPEED);
+          state.thermalScoreAccum += h;
+          if (state.thermalScoreAccum >= 0.72) {
+            state.thermalScoreAccum = 0;
+            thermalBonusTick = true;
+          }
+        } else {
+          state.inThermal = false;
+          state.thermalStrength = 0;
+          state.thermalScoreAccum = 0;
         }
 
         syncTransform();
         forwardVec.set(0, 0, -1).applyQuaternion(state.quaternion);
         state.velocity.copy(forwardVec).multiplyScalar(state.speed);
-        state.velocity.y += stallSink;
-        state.velocity.x += state.windX * 0.72;
+        state.velocity.y += stallSink + thermalLiftY;
+        state.velocity.x += state.windX * 0.65;
 
         state.position.addScaledVector(state.velocity, h);
         state.verticalSpeed = state.velocity.y;
 
-        // Soft ceiling & outer valley boundary guardrails
         if (state.position.y > 1050) {
           state.position.y = 1050;
           state.pitch = Math.min(state.pitch, -0.05);
@@ -449,7 +568,7 @@
         state.position.z = clamp(state.position.z, -6650, 580);
       }
 
-      // ---- 6. Ground Contact, Touchdown & Terrain Collision Checks ----
+      // ---- 6. Ground Contact, Terrain Skim, Touchdown & Defeat Checks ----
       var terrainY = terrain.getHeightAt(state.position.x, state.position.z);
       var riverY = terrain.getRiverElevation(state.position.z);
       var surfaceY = state.position.z > -5260 ? Math.max(terrainY, riverY) : terrainY;
@@ -457,11 +576,31 @@
       state.altitudeMSL = state.position.y;
       state.altitudeAGL = Math.max(0, state.position.y - (surfaceY + GEAR_H));
 
+      // Low-altitude canyon / river skim bonus
+      if (!state.onGround && !onValley && !onSummit && state.altitudeAGL < 24 && state.speed > 40) {
+        state.isSkimming = true;
+        state.skimScoreAccum += h;
+        if (state.skimScoreAccum >= 0.85) {
+          state.skimScoreAccum = 0;
+          skimBonusTick = true;
+        }
+      } else {
+        state.isSkimming = false;
+        state.skimScoreAccum = 0;
+      }
+
       if (!state.onGround) {
-        // Check Summit Runway Touchdown first
+        // Fuel exhaustion engine-out defeat if plane stalls out with empty tank
+        if (state.fuelOut && (state.isStalling || state.dryGlideTimer > 6.5)) {
+          return {
+            event: 'defeat',
+            cause: 'FUEL EXHAUSTED',
+            detail: 'Fuel tanks ran dry before reaching the summit strip. Gather starlight pickups to replenish fuel.'
+          };
+        }
+
+        // Summit Runway Touchdown
         var overSummit = terrain.isOnRunway(state.position.x, state.position.z, terrain.SUMMIT_RUNWAY, 6, 12);
-        // A touchdown must be descending: without this, the frame the wheels
-        // leave a runway at rotation is read back as a landing on it.
         if (overSummit && state.verticalSpeed < -0.5 && state.position.y <= terrain.SUMMIT_RUNWAY.y + GEAR_H + 0.65) {
           var evalRes = evaluateSummitTouchdown();
           if (evalRes.ok) {
@@ -476,7 +615,7 @@
           }
         }
 
-        // Check Valley Runway touch-and-go
+        // Valley Runway touch-and-go
         var overValley = terrain.isOnRunway(state.position.x, state.position.z, terrain.VALLEY_RUNWAY, 5, 10);
         if (overValley && state.verticalSpeed < -0.5 && state.position.y <= terrain.VALLEY_RUNWAY.y + GEAR_H + 0.35) {
           if (-state.verticalSpeed < 9.5 && Math.abs(state.roll) < 0.35) {
@@ -494,8 +633,15 @@
           }
         }
 
-        // Check Terrain or River Strike
+        // Terrain or River Strike
         if (state.position.y <= surfaceY + GEAR_H * 0.85) {
+          if (state.fuelOut) {
+            return {
+              event: 'defeat',
+              cause: 'FUEL EXHAUSTED',
+              detail: 'Engine flamed out with empty fuel tanks over the canyon. Collect starlight to top up fuel.'
+            };
+          }
           if (state.isStalling) {
             return {
               event: 'defeat',
@@ -514,7 +660,11 @@
         }
       }
 
-      return { event: 'none' };
+      return {
+        event: 'none',
+        thermalBonusTick: thermalBonusTick,
+        skimBonusTick: skimBonusTick
+      };
     }
 
     return {
@@ -522,6 +672,7 @@
       STALL_SPEED: STALL_SPEED,
       STALL_WARN_SPEED: STALL_WARN_SPEED,
       resetToValleyStrip: resetToValleyStrip,
+      addFuel: addFuel,
       setPose: setPose,
       step: step
     };

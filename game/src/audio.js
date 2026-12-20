@@ -1,8 +1,10 @@
 /* ==========================================================================
    SUMMIT SKIES · 缙云航线 — WebAudio Synthesised Sound Engine
-   Zero audio files. Synthesises continuous engine propeller hum, airspeed
-   and crosswind rush, ascending ring-pass arpeggios, starlight sparkles,
-   cockpit stall warnings, landing/crash impacts, and victory fanfare.
+   Zero audio files. Synthesises continuous engine propeller hum (cuts out on
+   fuel exhaustion), airspeed/storm wind rush, ascending ring-pass combo
+   arpeggios, starlight sparkles, rising thermal updraft chimes, distant
+   storm thunder rumbles, low-fuel & stall cockpit warnings, touchdown/crash
+   impacts, and golden victory fanfare.
    ========================================================================== */
 
 (function () {
@@ -27,6 +29,7 @@
     var initialized = false;
     var muted = false;
     var stallBeepCooldown = 0;
+    var fuelBeepCooldown = 0;
 
     function buildNoiseBuffer(audioCtx) {
       var sr = audioCtx.sampleRate;
@@ -36,7 +39,6 @@
       var b0 = 0;
       var b1 = 0;
       var b2 = 0;
-      // Soft pink-ish wind noise
       for (var i = 0; i < len; i++) {
         var white = Math.random() * 2 - 1;
         b0 = 0.997 * b0 + white * 0.029;
@@ -88,7 +90,6 @@
       engineOscB.type = 'triangle';
       engineOscB.frequency.value = 108;
 
-      // Subtle propeller thrum modulation
       propLfo = ctx.createOscillator();
       propLfo.type = 'sine';
       propLfo.frequency.value = 16;
@@ -159,22 +160,56 @@
       osc.stop(t0 + duration + 0.03);
     }
 
-    // Ring pass ascending chime arpeggio
-    function playRingPass(ringNumber, isBullseye) {
+    // Ring pass ascending chime arpeggio (scaled with PERFECT combo)
+    function playRingPass(ringNumber, isPerfect, combo) {
       if (!ctx || muted) return;
-      var base = 440 * Math.pow(1.032, Math.min(ringNumber || 1, 12));
-      var ratios = isBullseye ? [1, 1.25, 1.5, 2.0] : [1, 1.25, 1.5];
+      var base = 440 * Math.pow(1.032, Math.min(ringNumber || 1, 12)) * (1 + Math.min(combo || 0, 5) * 0.025);
+      var ratios = isPerfect ? [1, 1.25, 1.5, 2.0] : [1, 1.25, 1.5];
       for (var i = 0; i < ratios.length; i++) {
-        playTone(base * ratios[i], i * 0.055, 0.36, 'triangle', 0.24);
-        playTone(base * ratios[i] * 2, i * 0.055, 0.22, 'sine', 0.09);
+        playTone(base * ratios[i], i * 0.052, 0.36, 'triangle', 0.24);
+        playTone(base * ratios[i] * 2, i * 0.052, 0.22, 'sine', 0.09);
       }
     }
 
-    // Starlight crystalline sparkle
+    // Starlight crystalline fuel-and-score sparkle
     function playStarlight() {
       if (!ctx || muted) return;
       playTone(987.77, 0.0, 0.22, 'sine', 0.18, 1174.66);
       playTone(1479.98, 0.05, 0.28, 'triangle', 0.14);
+    }
+
+    // Rising airy thermal updraft chime
+    function playThermalChime() {
+      if (!ctx || muted) return;
+      playTone(392, 0.0, 0.34, 'sine', 0.14, 587.33);
+      playTone(587.33, 0.08, 0.32, 'triangle', 0.10, 880);
+    }
+
+    // Low-altitude canyon skim sparkle tick
+    function playSkimTick() {
+      if (!ctx || muted) return;
+      playTone(698.46, 0.0, 0.16, 'triangle', 0.12, 880);
+    }
+
+    // Storm Gorge distant thunder roll
+    function playThunder() {
+      if (!ctx || muted || !noiseBuffer) return;
+      var src = ctx.createBufferSource();
+      src.buffer = noiseBuffer;
+      var flt = ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(190, ctx.currentTime);
+      flt.frequency.exponentialRampToValueAtTime(62, ctx.currentTime + 1.45);
+      var g = ctx.createGain();
+      var t0 = ctx.currentTime;
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.38, t0 + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.55);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(masterGain);
+      src.start(t0);
+      src.stop(t0 + 1.6);
     }
 
     // Wheel touchdown thud
@@ -245,27 +280,43 @@
         return;
       }
 
-      var thr = state.throttle || 0;
+      var thr = state.fuelOut ? 0 : (state.throttle || 0);
       var spdNorm = Math.max(0, Math.min(1, (state.speed || 0) / 80));
-      var gustBoost = state.gustActive ? Math.min(0.4, Math.abs(state.windX || 0) / 30) : 0;
+      var gustBoost = state.gustActive ? Math.min(0.4, Math.abs(state.windX || 0) / 28) : 0;
+      var stormBoost = state.inStorm ? 0.16 : 0;
 
-      // Engine RPM mapping
+      // Engine RPM mapping (fades silent when fuel runs dry)
       var baseFreq = 46 + thr * 68 + spdNorm * 22;
       engineOscA.frequency.setTargetAtTime(baseFreq, now, 0.06);
       engineOscB.frequency.setTargetAtTime(baseFreq * 1.99, now, 0.06);
       engineFilter.frequency.setTargetAtTime(140 + thr * 340 + spdNorm * 140, now, 0.08);
       propLfo.frequency.setTargetAtTime(12 + thr * 24, now, 0.08);
-      engineGain.gain.setTargetAtTime(0.11 + thr * 0.14, now, 0.08);
+      engineGain.gain.setTargetAtTime(state.fuelOut ? 0.0001 : (0.11 + thr * 0.14), now, 0.08);
 
-      // Wind rush mapping
-      windFilter.frequency.setTargetAtTime(240 + spdNorm * 880 + gustBoost * 420, now, 0.1);
-      windGain.gain.setTargetAtTime(0.015 + spdNorm * spdNorm * 0.24 + gustBoost * 0.14, now, 0.1);
+      // Airflow, storm rain & thermal wind rush
+      windFilter.frequency.setTargetAtTime(
+        240 + spdNorm * 880 + gustBoost * 420 + (state.inThermal ? 320 : 0),
+        now,
+        0.1
+      );
+      windGain.gain.setTargetAtTime(
+        0.015 + spdNorm * spdNorm * 0.24 + gustBoost * 0.14 + stormBoost,
+        now,
+        0.1
+      );
 
-      // Subtle cockpit stall warning tone
+      // Cockpit stall warning tone
       stallBeepCooldown = Math.max(0, stallBeepCooldown - dt);
       if (state.isStalling && stallBeepCooldown <= 0) {
         playTone(880, 0, 0.12, 'square', 0.09);
         stallBeepCooldown = 0.48;
+      }
+
+      // Subtle low-fuel caution chime
+      fuelBeepCooldown = Math.max(0, fuelBeepCooldown - dt);
+      if (state.lowFuel && fuelBeepCooldown <= 0) {
+        playTone(620, 0, 0.14, 'sine', 0.07);
+        fuelBeepCooldown = 3.2;
       }
     }
 
@@ -276,6 +327,9 @@
       toggleMute: toggleMute,
       playRingPass: playRingPass,
       playStarlight: playStarlight,
+      playThermalChime: playThermalChime,
+      playSkimTick: playSkimTick,
+      playThunder: playThunder,
       playTouchdown: playTouchdown,
       playCrash: playCrash,
       playVictoryFanfare: playVictoryFanfare,

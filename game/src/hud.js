@@ -41,15 +41,25 @@
       agl: document.getElementById('hud-agl'),
       vsiArrow: document.getElementById('hud-vsi-arrow'),
       vsi: document.getElementById('hud-vsi'),
+      thermalPill: document.getElementById('hud-thermal-pill'),
+      skimPill: document.getElementById('hud-skim-pill'),
       compassTape: document.getElementById('compass-tape'),
       compassTargetBug: document.getElementById('compass-target-bug'),
       hdg: document.getElementById('hud-hdg'),
       windChip: document.getElementById('hud-wind-chip'),
       windVal: document.getElementById('hud-wind-val'),
+      legBanner: document.getElementById('hud-leg-banner'),
+      legCode: document.getElementById('hud-leg-code'),
+      legName: document.getElementById('hud-leg-name'),
+      legObj: document.getElementById('hud-leg-obj'),
       spd: document.getElementById('hud-spd'),
       brakeTag: document.getElementById('hud-brake-tag'),
       thrPct: document.getElementById('hud-thr-pct'),
       thrFill: document.getElementById('hud-thr-fill'),
+      fuelPct: document.getElementById('hud-fuel-pct'),
+      fuelFill: document.getElementById('hud-fuel-fill'),
+      comboBadge: document.getElementById('hud-combo-badge'),
+      comboMult: document.getElementById('hud-combo-mult'),
 
       warningBanner: document.getElementById('hud-warning-banner'),
       warningIcon: document.getElementById('hud-warning-icon'),
@@ -199,7 +209,8 @@
       els.vicGrade.textContent = report.grade;
       els.vicLandingTag.textContent = report.landingRating;
       els.vicTime.textContent = formatTime(report.elapsedSeconds);
-      els.vicRings.textContent = report.ringsCleared + ' / 12';
+      var comboNote = report.maxCombo && report.maxCombo >= 2 ? ' · ×' + report.maxCombo : '';
+      els.vicRings.textContent = report.ringsCleared + ' / 12' + comboNote;
       els.vicStars.textContent = report.starsCollected + ' / ' + report.totalStars;
       els.vicTouchdown.textContent =
         report.touchdownKmh + ' km/h · -' + report.touchdownSink.toFixed(1) + ' m/s';
@@ -385,10 +396,14 @@
       ctx.fillStyle = 'rgba(206, 224, 246, 0.72)';
       ctx.font = 'bold 9px monospace';
       ctx.textAlign = 'center';
-      ctx.fillText('THROTTLE / RPM', x2, cy - 26);
+      ctx.fillText('THR / FUEL', x2, cy - 28);
       ctx.fillStyle = '#ffd778';
-      ctx.font = 'bold 20px monospace';
-      ctx.fillText(Math.round(thrFrac * 100) + '%', x2, cy - 5);
+      ctx.font = 'bold 17px monospace';
+      ctx.fillText(Math.round(thrFrac * 100) + '%', x2 - 20, cy - 6);
+      var fuelPctDial = Math.round(clamp(state.fuel !== undefined ? state.fuel : 100, 0, 100));
+      ctx.fillStyle = fuelPctDial <= 22 ? '#ff4f5e' : '#44f2a6';
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText('F' + fuelPctDial + '%', x2 + 22, cy - 6);
 
       ctx.fillStyle = 'rgba(206, 224, 246, 0.65)';
       ctx.font = 'bold 9px monospace';
@@ -661,7 +676,7 @@
       var starsCollected = course.getStarsCollected();
       var waypoint = course.getActiveWaypoint();
 
-      // ---- 1. Altitude & Vertical Speed ----
+      // ---- 1. Altitude, Vertical Speed, Thermal & Skim Status Pills ----
       els.alt.textContent = String(Math.max(0, Math.round(state.altitudeMSL))).padStart(3, '0');
       els.agl.textContent = String(Math.max(0, Math.round(state.altitudeAGL))).padStart(3, '0') + 'm';
 
@@ -679,14 +694,16 @@
         els.vsiArrow.className = 'vsi-arrow';
       }
 
-      // ---- 2. Scrolling Heading Compass ----
+      if (els.thermalPill) els.thermalPill.classList.toggle('hidden', !state.inThermal);
+      if (els.skimPill) els.skimPill.classList.toggle('hidden', !state.isSkimming);
+
+      // ---- 2. Scrolling Heading Compass, Always-Live Wind & Leg Banner ----
       var hdg = state.headingDeg;
       var frameCenter = els.compassTape.parentElement.clientWidth * 0.5 || 184;
       var tapeOffset = frameCenter - (hdg + 180) * COMPASS_PX_PER_DEG;
       els.compassTape.style.transform = 'translateX(' + tapeOffset.toFixed(1) + 'px)';
       els.hdg.textContent = String(Math.round(hdg) % 360).padStart(3, '0') + '°';
 
-      // Target bearing diamond bug on compass
       var dxW = waypoint.position.x - state.position.x;
       var dzW = waypoint.position.z - state.position.z;
       var targetBearing = ((Math.atan2(dxW, -dzW) * 180) / Math.PI + 360) % 360;
@@ -694,16 +711,22 @@
       var bugPx = clamp(frameCenter + relBearing * COMPASS_PX_PER_DEG, 14, frameCenter * 2 - 14);
       els.compassTargetBug.style.left = bugPx.toFixed(1) + 'px';
 
-      // Crosswind chip
-      if (state.gustsEnabled && state.windKnots > 4) {
-        els.windChip.classList.remove('hidden');
-        var windDirArrow = state.windX >= 0 ? '→' : '←';
-        els.windVal.textContent = windDirArrow + ' ' + state.windKnots + ' kt';
-      } else {
-        els.windChip.classList.add('hidden');
+      // Always-live Wind Direction & Strength Readout
+      var windDir = String(Math.round(state.windDirDeg || 270) % 360).padStart(3, '0') + '°';
+      var windArrow = state.windX >= 0 ? '→' : '←';
+      els.windVal.textContent = windDir + ' ' + windArrow + ' ' + (state.windKnots || 0) + ' kt';
+      els.windChip.classList.toggle('gust', !!(state.gustActive || state.inStorm || state.windKnots >= 12));
+
+      // Named Sortie Leg Objective Banner
+      var leg = course.getLegForProgress ? course.getLegForProgress(ringsCleared, state.position.z) : null;
+      if (leg && els.legBanner) {
+        els.legCode.textContent = leg.code;
+        els.legName.textContent = leg.name;
+        els.legObj.textContent = ringsCleared >= 12 ? 'All rings cleared · Touch down on Summit Strip' : leg.objective;
+        els.legBanner.classList.toggle('storm', !!leg.storm || !!state.inStorm);
       }
 
-      // ---- 3. Airspeed & Throttle Bar ----
+      // ---- 3. Airspeed, Throttle & Fuel Gauge ----
       var spdKmh = Math.round(state.speed * 3.6);
       els.spd.textContent = String(spdKmh).padStart(3, '0');
       els.spd.classList.toggle('danger', !state.onGround && state.stallWarning);
@@ -714,11 +737,33 @@
       els.thrPct.textContent = thrPct + '%';
       els.thrFill.style.width = thrPct + '%';
 
-      // ---- 4. Warnings & Summit Landing Checklist ----
+      var fuelPct = Math.round(clamp(state.fuel !== undefined ? state.fuel : 100, 0, 100));
+      if (els.fuelPct && els.fuelFill) {
+        els.fuelPct.textContent = fuelPct + '%';
+        els.fuelFill.style.width = fuelPct + '%';
+        var isLowFuel = fuelPct <= 22;
+        els.fuelPct.classList.toggle('low', isLowFuel);
+        els.fuelFill.classList.toggle('low', isLowFuel);
+      }
+
+      // ---- 4. Priority Warnings & Summit Landing Checklist ----
       if (!state.onGround && state.isStalling) {
         els.warningBanner.className = 'warning-banner pulse';
         els.warningIcon.textContent = '⚠';
         els.warningText.textContent = 'STALL — NOSE DOWN · ADD THROTTLE';
+      } else if (!state.onGround && state.fuelOut) {
+        els.warningBanner.className = 'warning-banner pulse';
+        els.warningIcon.textContent = '⚠';
+        els.warningText.textContent = 'FUEL EXHAUSTED — ENGINE OUT';
+      } else if (!state.onGround && state.lowFuel) {
+        els.warningBanner.className = 'warning-banner amber pulse';
+        els.warningIcon.textContent = '⛽';
+        els.warningText.textContent = 'LOW FUEL (' + fuelPct + '%) — GATHER STARLIGHT';
+      } else if (!state.onGround && state.inStorm) {
+        els.warningBanner.className = 'warning-banner storm';
+        els.warningIcon.textContent = '⛈';
+        els.warningText.textContent =
+          'STORM FRONT — RAIN & CROSSWINDS ' + windArrow + ' ' + state.windKnots + ' KT';
       } else if (!state.onGround && state.stallWarning) {
         els.warningBanner.className = 'warning-banner amber';
         els.warningIcon.textContent = '▲';
@@ -727,7 +772,7 @@
         els.warningBanner.className = 'warning-banner amber';
         els.warningIcon.textContent = '⚡';
         els.warningText.textContent =
-          'CROSSWIND GUST ' + (state.windX >= 0 ? '→ ' : '← ') + state.windKnots + ' KT';
+          'CROSSWIND GUST ' + windArrow + ' ' + state.windKnots + ' KT';
       } else {
         els.warningBanner.className = 'warning-banner hidden';
       }
@@ -744,13 +789,21 @@
         els.chkAlign.classList.toggle('ok', alignOk);
       }
 
-      // ---- 5. Score, Starlight, Course Dots, Rings & Timer ----
+      // ---- 5. Score, PERFECT Combo Multiplier, Starlight, Dots, Rings & Timer ----
       els.score.textContent = formatScore(score);
       els.stars.textContent = String(starsCollected);
       els.rings.textContent = String(ringsCleared).padStart(2, '0');
       els.timer.textContent = formatTime(timeRemaining);
       els.timer.classList.toggle('danger', timeRemaining <= 25);
       els.timer.classList.toggle('amber', timeRemaining > 25);
+
+      var combo = course.getCombo ? course.getCombo() : 0;
+      if (els.comboBadge && els.comboMult) {
+        els.comboBadge.classList.toggle('hidden', combo < 2);
+        if (combo >= 2) {
+          els.comboMult.textContent = '×' + combo;
+        }
+      }
 
       for (var d = 0; d < ribbonDots.length; d++) {
         ribbonDots[d].classList.toggle('passed', d < ringsCleared);
@@ -762,11 +815,10 @@
       } else if (state.onGround && !state.hasTakenOff) {
         els.phaseLine.textContent = 'VALLEY STRIP · HOLD SHIFT & PULL S TO LIFT OFF';
       } else if (ringsCleared >= 12) {
-        els.phaseLine.textContent = 'ALL RINGS CLEARED · LAND ON SUMMIT STRIP';
-      } else if (ringsCleared >= 7) {
-        els.phaseLine.textContent = 'UPPER GORGE · LEG ' + (ringsCleared + 1) + '/12 · GUSTS ACTIVE';
-      } else {
-        els.phaseLine.textContent = 'CANYON RUN · NEXT RING ' + String(ringsCleared + 1).padStart(2, '0') + '/12';
+        els.phaseLine.textContent = 'LEG 3 SUMMIT FINAL · LAND ON SUMMIT STRIP';
+      } else if (leg) {
+        els.phaseLine.textContent =
+          leg.code + ' · NEXT RING ' + String(ringsCleared + 1).padStart(2, '0') + '/12';
       }
 
       // ---- 6. Screen-Space Projected Next-Ring / Summit Waypoint Marker ----
