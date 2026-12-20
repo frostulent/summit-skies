@@ -24,6 +24,8 @@
 
     var windGain = null;
     var windFilter = null;
+    var rainGain = null;
+    var rainFilter = null;
 
     var noiseBuffer = null;
     var initialized = false;
@@ -124,6 +126,24 @@
       windFilter.connect(windGain);
       windGain.connect(masterGain);
       windSource.start();
+
+      // ---- Storm Canopy Rain Hiss Bus ----
+      var rainSource = ctx.createBufferSource();
+      rainSource.buffer = noiseBuffer;
+      rainSource.loop = true;
+
+      rainFilter = ctx.createBiquadFilter();
+      rainFilter.type = 'highpass';
+      rainFilter.frequency.value = 1850;
+      rainFilter.Q.value = 0.7;
+
+      rainGain = ctx.createGain();
+      rainGain.gain.value = 0.0001;
+
+      rainSource.connect(rainFilter);
+      rainFilter.connect(rainGain);
+      rainGain.connect(masterGain);
+      rainSource.start();
     }
 
     function setMuted(isMuted) {
@@ -189,6 +209,82 @@
     function playSkimTick() {
       if (!ctx || muted) return;
       playTone(698.46, 0.0, 0.16, 'triangle', 0.12, 880);
+    }
+
+    // Cliffside near-miss air whoosh + high ping
+    function playNearMiss() {
+      if (!ctx || muted) return;
+      playTone(784, 0.0, 0.18, 'triangle', 0.16, 1174.66);
+      if (noiseBuffer) {
+        var src = ctx.createBufferSource();
+        src.buffer = noiseBuffer;
+        var flt = ctx.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.frequency.setValueAtTime(1100, ctx.currentTime);
+        flt.frequency.exponentialRampToValueAtTime(280, ctx.currentTime + 0.34);
+        var g = ctx.createGain();
+        var t0 = ctx.currentTime;
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(0.24, t0 + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.36);
+        src.connect(flt);
+        flt.connect(g);
+        g.connect(masterGain);
+        src.start(t0);
+        src.stop(t0 + 0.38);
+      }
+    }
+
+    // Airshow smoke valve hiss toggle
+    function playSmokeToggle(isOn) {
+      if (!ctx || muted) return;
+      playTone(isOn ? 520 : 340, 0, 0.12, 'sine', 0.09, isOn ? 740 : 220);
+      if (noiseBuffer) {
+        var src = ctx.createBufferSource();
+        src.buffer = noiseBuffer;
+        var flt = ctx.createBiquadFilter();
+        flt.type = 'highpass';
+        flt.frequency.value = 1400;
+        var g = ctx.createGain();
+        var t0 = ctx.currentTime;
+        g.gain.setValueAtTime(0.14, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+        src.connect(flt);
+        flt.connect(g);
+        g.connect(masterGain);
+        src.start(t0);
+        src.stop(t0 + 0.24);
+      }
+    }
+
+    // Ghost Rival overtake electronic twin chime
+    function playRivalPass() {
+      if (!ctx || muted) return;
+      playTone(659.25, 0.0, 0.20, 'triangle', 0.18);
+      playTone(987.77, 0.08, 0.28, 'triangle', 0.20);
+      playTone(1318.51, 0.16, 0.34, 'sine', 0.14);
+    }
+
+    // Summit celebration distant twilight firework burst
+    function playFireworkPop() {
+      if (!ctx || muted || !noiseBuffer) return;
+      playTone(135, 0, 0.18, 'sine', 0.18, 48);
+      var src = ctx.createBufferSource();
+      src.buffer = noiseBuffer;
+      var flt = ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(1600, ctx.currentTime);
+      flt.frequency.exponentialRampToValueAtTime(520, ctx.currentTime + 0.52);
+      var g = ctx.createGain();
+      var t0 = ctx.currentTime;
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.22, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(masterGain);
+      src.start(t0);
+      src.stop(t0 + 0.58);
     }
 
     // Storm Gorge distant thunder roll
@@ -270,40 +366,48 @@
     }
 
     // Continuous flight audio update
-    function update(dt, state, isPlaying) {
+    function update(dt, state, isPlaying, isCockpit) {
       if (!ctx || !initialized) return;
       var now = ctx.currentTime;
 
       if (!isPlaying || muted) {
         engineGain.gain.setTargetAtTime(0.0001, now, 0.08);
         windGain.gain.setTargetAtTime(0.0001, now, 0.08);
+        if (rainGain) rainGain.gain.setTargetAtTime(0.0001, now, 0.08);
         return;
       }
 
       var thr = state.fuelOut ? 0 : (state.throttle || 0);
       var spdNorm = Math.max(0, Math.min(1, (state.speed || 0) / 80));
+      var climbLoad = Math.max(-0.2, Math.min(0.4, (state.pitch || 0) * 0.5));
       var gustBoost = state.gustActive ? Math.min(0.4, Math.abs(state.windX || 0) / 28) : 0;
-      var stormBoost = state.inStorm ? 0.16 : 0;
+      var stormLevel = state.stormIntensity || (state.inStorm ? 0.65 : 0);
 
-      // Engine RPM mapping (fades silent when fuel runs dry)
-      var baseFreq = 46 + thr * 68 + spdNorm * 22;
+      // Engine RPM + climb-load mapping (fades silent when fuel runs dry)
+      var baseFreq = 46 + thr * 68 + spdNorm * 20 - climbLoad * 12;
       engineOscA.frequency.setTargetAtTime(baseFreq, now, 0.06);
       engineOscB.frequency.setTargetAtTime(baseFreq * 1.99, now, 0.06);
-      engineFilter.frequency.setTargetAtTime(140 + thr * 340 + spdNorm * 140, now, 0.08);
-      propLfo.frequency.setTargetAtTime(12 + thr * 24, now, 0.08);
-      engineGain.gain.setTargetAtTime(state.fuelOut ? 0.0001 : (0.11 + thr * 0.14), now, 0.08);
+      engineFilter.frequency.setTargetAtTime(145 + thr * 350 + spdNorm * 140 + Math.max(0, climbLoad) * 90, now, 0.08);
+      propLfo.frequency.setTargetAtTime(12 + thr * 25, now, 0.08);
+      engineGain.gain.setTargetAtTime(state.fuelOut ? 0.0001 : (0.11 + thr * 0.145), now, 0.08);
 
-      // Airflow, storm rain & thermal wind rush
+      // Airflow, storm gusts & thermal wind rush
       windFilter.frequency.setTargetAtTime(
         240 + spdNorm * 880 + gustBoost * 420 + (state.inThermal ? 320 : 0),
         now,
         0.1
       );
       windGain.gain.setTargetAtTime(
-        0.015 + spdNorm * spdNorm * 0.24 + gustBoost * 0.14 + stormBoost,
+        0.015 + spdNorm * spdNorm * 0.24 + gustBoost * 0.14 + stormLevel * 0.14,
         now,
         0.1
       );
+
+      // Canopy rain hiss during Storm Gorge (crisper in cockpit view)
+      if (rainGain && rainFilter) {
+        rainFilter.frequency.setTargetAtTime(isCockpit ? 2100 : 1450, now, 0.12);
+        rainGain.gain.setTargetAtTime(stormLevel * (isCockpit ? 0.14 : 0.075), now, 0.12);
+      }
 
       // Cockpit stall warning tone
       stallBeepCooldown = Math.max(0, stallBeepCooldown - dt);
@@ -329,6 +433,10 @@
       playStarlight: playStarlight,
       playThermalChime: playThermalChime,
       playSkimTick: playSkimTick,
+      playNearMiss: playNearMiss,
+      playSmokeToggle: playSmokeToggle,
+      playRivalPass: playRivalPass,
+      playFireworkPop: playFireworkPop,
       playThunder: playThunder,
       playTouchdown: playTouchdown,
       playCrash: playCrash,

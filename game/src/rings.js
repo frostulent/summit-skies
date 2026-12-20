@@ -332,14 +332,14 @@
     var activeHalo = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: goldHaloTex,
-        color: 0xffb838,
+        color: 0xffc042,
         transparent: true,
-        opacity: 0.30,
+        opacity: 0.42,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       })
     );
-    activeHalo.scale.set(66, 66, 1);
+    activeHalo.scale.set(74, 74, 1);
     activeFxGroup.add(activeHalo);
 
     // Dense sparkling gold particle corona orbiting the active ring
@@ -729,7 +729,10 @@
         quality: isPerfect ? 'PERFECT' : 'GOOD',
         perfect: isPerfect,
         combo: comboCount,
-        multiplier: multiplier
+        multiplier: multiplier,
+        position: ring.position.clone(),
+        yaw: ring.yaw,
+        radius: ring.radius
       };
     }
 

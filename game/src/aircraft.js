@@ -246,24 +246,28 @@
     var visual = new THREE.Group();
     root.add(visual);
 
-    // Hero Rim Accent PointLight — gives the aircraft warm sunset sculptural sheen
-    var heroRimLight = new THREE.PointLight(0xffb45c, 1.15, 24, 1.4);
-    heroRimLight.position.set(-4.5, 4.2, -5.0);
+    // Hero Rim Accent PointLights — gives the aircraft warm golden-hour sculptural sheen
+    var heroRimLight = new THREE.PointLight(0xffb656, 1.55, 28, 1.35);
+    heroRimLight.position.set(-4.8, 4.6, -5.2);
     visual.add(heroRimLight);
+
+    var heroTopFill = new THREE.PointLight(0xffdca0, 0.58, 22, 1.5);
+    heroTopFill.position.set(3.2, 5.5, 4.0);
+    visual.add(heroTopFill);
 
     // Rich Glossy Livery Palette — Scarlet Crimson, Cream White, Midnight Navy & Gold
     var matWhite = new THREE.MeshStandardMaterial({
-      color: 0xfbf6ec,
-      roughness: 0.24,
-      metalness: 0.16
+      color: 0xfdf8ef,
+      roughness: 0.20,
+      metalness: 0.18
     });
 
     var matRed = new THREE.MeshStandardMaterial({
-      color: 0xd61e2e,
-      emissive: 0x3b050a,
-      emissiveIntensity: 0.36,
-      roughness: 0.22,
-      metalness: 0.24
+      color: 0xdc1e30,
+      emissive: 0x45060c,
+      emissiveIntensity: 0.42,
+      roughness: 0.18,
+      metalness: 0.28
     });
 
     var matNavy = new THREE.MeshStandardMaterial({
@@ -442,22 +446,42 @@
     exteriorCanopyGroup.add(centerMullion);
 
     // ---- Interior Cockpit Frame (visible ONLY in cockpit camera mode) ----
+    // Anchored cleanly down into the lower dash coaming & canopy sill (zero floating poles!)
     var cockpitFrameGroup = new THREE.Group();
     cockpitFrameGroup.visible = false;
     visual.add(cockpitFrameGroup);
 
-    var pillarMat = new THREE.MeshStandardMaterial({ color: 0x151d2b, roughness: 0.45, metalness: 0.55 });
+    var pillarMat = new THREE.MeshStandardMaterial({ color: 0x0e1420, roughness: 0.86, metalness: 0.18 });
+    var trimMetalMat = new THREE.MeshStandardMaterial({ color: 0x26344a, roughness: 0.52, metalness: 0.45 });
     for (var pSide = -1; pSide <= 1; pSide += 2) {
-      var aPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.036, 1.38, 6), pillarMat);
-      aPillar.position.set(pSide * 0.88, 0.98, -1.68);
-      aPillar.rotation.x = 0.34;
-      aPillar.rotation.z = pSide * 0.20;
+      // Main windshield A-pillar running seamlessly from lower dash sill up into canopy bow
+      var aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.068, 1.95, 0.085), pillarMat);
+      aPillar.position.set(pSide * 0.96, 0.84, -1.62);
+      aPillar.rotation.x = 0.36;
+      aPillar.rotation.z = pSide * 0.18;
       cockpitFrameGroup.add(aPillar);
+
+      // Metallic rivet trim bead along inner edge of A-pillar
+      var pTrim = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1.88, 0.03), trimMetalMat);
+      pTrim.position.set(pSide * 0.92, 0.84, -1.58);
+      pTrim.rotation.x = 0.36;
+      pTrim.rotation.z = pSide * 0.18;
+      cockpitFrameGroup.add(pTrim);
+
+      // Lower side canopy sill connecting cleanly off-screen to frame the cockpit window
+      var sideSill = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 1.65), pillarMat);
+      sideSill.position.set(pSide * 1.12, 0.24, -1.30);
+      cockpitFrameGroup.add(sideSill);
     }
 
-    var topArch = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.06, 0.12), pillarMat);
-    topArch.position.set(0, 1.56, -1.32);
+    var topArch = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.075, 0.14), pillarMat);
+    topArch.position.set(0, 1.58, -1.28);
     cockpitFrameGroup.add(topArch);
+
+    // Subtle cockpit compass mount bar at top-center windshield
+    var compassBar = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.16, 0.06), trimMetalMat);
+    compassBar.position.set(0, 1.48, -1.32);
+    cockpitFrameGroup.add(compassBar);
 
     // ---- High Tapered Wings with Racing Stripes, Upturned Winglets & Nav Halos ----
     var wingGroup = new THREE.Group();
@@ -473,6 +497,8 @@
 
     var aileronLeft = null;
     var aileronRight = null;
+    var flapLeft = null;
+    var flapRight = null;
 
     for (var wSide = -1; wSide <= 1; wSide += 2) {
       var halfWing = new THREE.Group();
@@ -523,6 +549,17 @@
 
       if (wSide < 0) aileronLeft = ailPivot;
       else aileronRight = ailPivot;
+
+      // Animated inboard landing / airbrake flaps
+      var flapPivot = new THREE.Group();
+      flapPivot.position.set(wSide * 1.72, -0.02, 0.88);
+      var flapMesh = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.085, 0.38), matRed);
+      flapMesh.position.z = 0.17;
+      flapPivot.add(flapMesh);
+      halfWing.add(flapPivot);
+
+      if (wSide < 0) flapLeft = flapPivot;
+      else flapRight = flapPivot;
 
       // Diagonal aerodynamic wing support strut
       var strut = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.78, 6), matDarkMetal);
@@ -594,12 +631,12 @@
       new THREE.SpriteMaterial({
         map: whiteGlowTex,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.62,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       })
     );
-    tailStrobeHalo.scale.set(1.55, 1.55, 1);
+    tailStrobeHalo.scale.set(0.85, 0.85, 1);
     tailStrobeGroup.add(tailStrobe);
     tailStrobeGroup.add(tailStrobeHalo);
     visual.add(tailStrobeGroup);
@@ -637,16 +674,33 @@
     spinner.position.z = -0.24;
     propGroup.add(spinner);
 
+    var propBladeMat = new THREE.MeshStandardMaterial({
+      color: 0x222938,
+      roughness: 0.35,
+      metalness: 0.72,
+      transparent: true,
+      opacity: 0.85
+    });
+    var propTipMat = new THREE.MeshStandardMaterial({
+      color: 0xf7c24b,
+      emissive: 0x543406,
+      emissiveIntensity: 0.25,
+      roughness: 0.24,
+      metalness: 0.68,
+      transparent: true,
+      opacity: 0.85
+    });
+
     for (var b = 0; b < 3; b++) {
       var bladeHolder = new THREE.Group();
       bladeHolder.rotation.z = (b * Math.PI * 2) / 3;
-      var blade = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.26, 0.045), matDarkMetal);
-      blade.position.y = 0.72;
+      var blade = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.20, 0.032), propBladeMat);
+      blade.position.y = 0.68;
       blade.rotation.y = 0.24;
       bladeHolder.add(blade);
 
-      var bladeTip = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.22, 0.052), matGoldTrim);
-      bladeTip.position.y = 1.32;
+      var bladeTip = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.18, 0.038), propTipMat);
+      bladeTip.position.y = 1.26;
       bladeTip.rotation.y = 0.24;
       bladeHolder.add(bladeTip);
       propGroup.add(bladeHolder);
@@ -659,9 +713,16 @@
       side: THREE.DoubleSide,
       depthWrite: false
     });
-    var propDisc = new THREE.Mesh(new THREE.CircleGeometry(1.52, 28), propDiscMat);
+    var propDisc = new THREE.Mesh(new THREE.CircleGeometry(1.54, 32), propDiscMat);
     propDisc.position.z = -0.05;
     propGroup.add(propDisc);
+
+    // Tailcone airshow smoke emitter nozzle
+    var smokeNozzleLocal = new THREE.Vector3(0, -0.14, 4.72);
+    var smokeNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 0.44, 8), matChrome);
+    smokeNozzle.rotation.x = Math.PI / 2;
+    smokeNozzle.position.copy(smokeNozzleLocal);
+    visual.add(smokeNozzle);
 
     // ---- Tricycle Landing Gear with Sculpted Wheel Spats ----
     var gearGroup = new THREE.Group();
@@ -731,6 +792,7 @@
       cabinCore.visible = !isCockpit;
       bellyPan.visible = !isCockpit;
       wingGroup.visible = !isCockpit;
+      gearGroup.visible = !isCockpit;
     }
 
     function resetTrails() {
@@ -782,15 +844,24 @@
     }
 
     function updateVisuals(dt, elapsedTime, state, terrain) {
-      // Spin propeller based on throttle + airspeed
-      var rpmNorm = Math.min(1, 0.24 + state.throttle * 0.76 + (state.speed / 95) * 0.18);
-      propGroup.rotation.z += dt * (18 + rpmNorm * 48);
-      propDiscMat.opacity = Math.min(0.86, 0.22 + rpmNorm * 0.64);
+      // Spin propeller based on throttle + airspeed; fade solid blades gracefully at high RPM so blur disc shines cleanly
+      var rpmNorm = Math.min(1, 0.20 + (state.fuelOut ? 0 : state.throttle * 0.78) + (state.speed / 95) * 0.20);
+      propGroup.rotation.z += dt * (16 + rpmNorm * 52);
+      propDiscMat.opacity = Math.min(0.86, 0.16 + rpmNorm * 0.70);
+      var solidBladeAlpha = clamp(1.05 - rpmNorm * 0.94, 0.08, 0.92);
+      propBladeMat.opacity = solidBladeAlpha;
+      propTipMat.opacity = solidBladeAlpha;
 
-      // Animate control surfaces smoothly
+      // Animate control surfaces & landing/airbrake flaps smoothly
       var targetAil = (state.rollInput || 0) * 0.42;
       aileronLeft.rotation.x += (targetAil - aileronLeft.rotation.x) * Math.min(1, dt * 14);
       aileronRight.rotation.x += (-targetAil - aileronRight.rotation.x) * Math.min(1, dt * 14);
+
+      var targetFlap = state.flapsDeployed ? -0.48 : 0.0;
+      if (flapLeft && flapRight) {
+        flapLeft.rotation.x += (targetFlap - flapLeft.rotation.x) * Math.min(1, dt * 7);
+        flapRight.rotation.x += (targetFlap - flapRight.rotation.x) * Math.min(1, dt * 7);
+      }
 
       var targetElev = (state.pitchInput || 0) * 0.36;
       elevatorPivot.rotation.x += (targetElev - elevatorPivot.rotation.x) * Math.min(1, dt * 14);
@@ -844,6 +915,11 @@
       }
     }
 
+    function getSmokeNozzleWorldPos(outVec) {
+      root.updateMatrixWorld(true);
+      return outVec.copy(smokeNozzleLocal).applyMatrix4(root.matrixWorld);
+    }
+
     return {
       root: root,
       visual: visual,
@@ -851,6 +927,7 @@
       setCockpitView: setCockpitView,
       resetTrails: resetTrails,
       seedTrailsForShot: seedTrailsForShot,
+      getSmokeNozzleWorldPos: getSmokeNozzleWorldPos,
       updateGroundShadow: updateGroundShadow,
       updateVisuals: updateVisuals
     };
