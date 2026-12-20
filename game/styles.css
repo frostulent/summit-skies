@@ -290,6 +290,40 @@ body {
   opacity: 0.72;
 }
 
+.flight-status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.flight-status-pills:empty {
+  display: none;
+}
+
+.status-pill {
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.status-pill.thermal {
+  background: rgba(72, 240, 255, 0.22);
+  border: 1px solid rgba(72, 240, 255, 0.75);
+  color: #8bf7ff;
+  box-shadow: 0 0 14px rgba(72, 240, 255, 0.35);
+}
+
+.status-pill.skim {
+  background: rgba(255, 190, 79, 0.22);
+  border: 1px solid rgba(255, 190, 79, 0.75);
+  color: var(--amber-bright);
+  box-shadow: 0 0 12px rgba(255, 190, 79, 0.32);
+}
+
 /* Top-Center: Scrolling Heading Compass Strip */
 .panel-compass {
   top: 14px;
@@ -410,10 +444,79 @@ body {
   margin-left: 8px;
   padding: 1px 7px;
   border-radius: 4px;
-  background: rgba(255, 190, 79, 0.16);
-  border: 1px solid rgba(255, 190, 79, 0.44);
+  background: rgba(72, 240, 255, 0.14);
+  border: 1px solid rgba(72, 240, 255, 0.38);
   font-size: 10px;
+  color: #bfefff;
+}
+
+.wind-chip strong {
+  color: var(--cyan);
+}
+
+.wind-chip.gust {
+  background: rgba(255, 190, 79, 0.18);
+  border-color: rgba(255, 190, 79, 0.56);
   color: var(--amber-bright);
+}
+
+.wind-chip.gust strong {
+  color: var(--amber-bright);
+}
+
+/* Named Sortie Leg Objective Banner */
+.leg-banner {
+  position: absolute;
+  top: 86px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(9, 15, 29, 0.72);
+  border: 1px solid rgba(72, 240, 255, 0.36);
+  backdrop-filter: blur(8px);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+
+.leg-banner.storm {
+  background: rgba(24, 18, 42, 0.82);
+  border-color: rgba(164, 146, 255, 0.65);
+  box-shadow: 0 0 18px rgba(128, 112, 255, 0.32);
+}
+
+.leg-code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 190, 79, 0.22);
+  border: 1px solid rgba(255, 190, 79, 0.52);
+  color: var(--amber-bright);
+  font-weight: 700;
+}
+
+.leg-banner.storm .leg-code {
+  background: rgba(148, 128, 255, 0.26);
+  border-color: rgba(176, 162, 255, 0.7);
+  color: #dfd8ff;
+}
+
+.leg-name {
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.leg-sep {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.leg-obj {
+  color: var(--text-dim);
 }
 
 /* Top-Right: Airspeed & Throttle Panel */
@@ -476,10 +579,40 @@ body {
   transition: width 0.06s linear;
 }
 
+.fuel-wrap {
+  margin-top: 7px;
+}
+
+.fuel-val {
+  color: var(--emerald) !important;
+}
+
+.fuel-val.low {
+  color: var(--danger) !important;
+}
+
+.fuel-track {
+  border-color: rgba(68, 242, 166, 0.32);
+}
+
+.fuel-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #2be4a8 0%, #48f0ff 100%);
+  box-shadow: 0 0 10px rgba(68, 242, 166, 0.48);
+  transition: width 0.1s linear;
+}
+
+.fuel-fill.low {
+  background: linear-gradient(90deg, #ff4f5e 0%, #ff9944 100%);
+  box-shadow: 0 0 12px rgba(255, 79, 94, 0.65);
+}
+
 /* Center-Top Warnings & Approach Checklist */
 .hud-alert-stack {
   position: absolute;
-  top: 94px;
+  top: 118px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -510,6 +643,13 @@ body {
   border-color: rgba(255, 190, 79, 0.8);
   color: var(--amber-bright);
   box-shadow: 0 0 22px rgba(255, 190, 79, 0.32);
+}
+
+.warning-banner.storm {
+  background: rgba(24, 18, 46, 0.84);
+  border-color: rgba(154, 138, 255, 0.8);
+  color: #dfd8ff;
+  box-shadow: 0 0 22px rgba(128, 114, 255, 0.36);
 }
 
 .warning-banner.pulse {
@@ -692,13 +832,42 @@ body {
   100% { opacity: 0; transform: translateY(-22px); }
 }
 
-/* Bottom-Left: Score, Starlight & Course Ribbon */
+/* Bottom-Left: Score, Combo Multiplier, Starlight & Course Ribbon */
 .panel-score {
   bottom: 42px;
   left: 20px;
   width: 266px;
   padding: 10px 14px 10px;
   border-color: var(--glass-border-amber);
+}
+
+.combo-badge {
+  position: absolute;
+  top: -34px;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(46, 30, 8, 0.90) 0%, rgba(28, 18, 6, 0.86) 100%);
+  border: 1px solid rgba(255, 206, 82, 0.85);
+  box-shadow: 0 0 18px rgba(255, 186, 56, 0.45);
+  font-family: var(--font-mono);
+}
+
+.combo-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--amber-bright);
+}
+
+.combo-mult {
+  font-size: 18px;
+  font-weight: 800;
+  color: #fff3b8;
+  text-shadow: 0 0 12px rgba(255, 206, 72, 0.9);
 }
 
 .panel-score::before,

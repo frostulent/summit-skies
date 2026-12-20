@@ -21,7 +21,7 @@
         <span id="hud-mute-badge" class="mute-badge hidden">MUTED</span>
       </div>
 
-      <!-- Top-Left: Altitude & Vertical Speed -->
+      <!-- Top-Left: Altitude, Vertical Speed & Thermal/Skim Status -->
       <div class="hud-panel panel-alt">
         <div class="panel-header">
           <span class="panel-label">ALTITUDE</span>
@@ -40,9 +40,13 @@
             <span class="mini-unit">m/s</span>
           </span>
         </div>
+        <div class="flight-status-pills">
+          <span id="hud-thermal-pill" class="status-pill thermal hidden">▲ THERMAL LIFT</span>
+          <span id="hud-skim-pill" class="status-pill skim hidden">⚡ CANYON SKIM</span>
+        </div>
       </div>
 
-      <!-- Top-Center: Scrolling Heading Compass Strip -->
+      <!-- Top-Center: Scrolling Heading Compass, Wind Readout & Named Leg Banner -->
       <div class="hud-panel panel-compass">
         <div class="compass-frame">
           <div id="compass-tape" class="compass-tape"></div>
@@ -52,11 +56,21 @@
         <div class="compass-digital">
           <span class="compass-label">HDG</span>
           <span id="hud-hdg" class="compass-deg">000°</span>
-          <span id="hud-wind-chip" class="wind-chip hidden">WIND <strong id="hud-wind-val">0 kt</strong></span>
+          <span id="hud-wind-chip" class="wind-chip">
+            WIND <strong id="hud-wind-val">270° → 5 kt</strong>
+          </span>
         </div>
       </div>
 
-      <!-- Top-Right: Airspeed & Throttle Bar -->
+      <!-- Named Sortie Leg Objective Banner -->
+      <div id="hud-leg-banner" class="leg-banner">
+        <span id="hud-leg-code" class="leg-code">LEG 1</span>
+        <span id="hud-leg-name" class="leg-name">VALLEY RUN</span>
+        <span class="leg-sep">·</span>
+        <span id="hud-leg-obj" class="leg-obj">Thread Rings 01–04 down the sunlit canyon</span>
+      </div>
+
+      <!-- Top-Right: Airspeed, Throttle & Fuel Gauge -->
       <div class="hud-panel panel-spd">
         <div class="panel-header">
           <span class="panel-label">AIRSPEED</span>
@@ -75,6 +89,15 @@
             <div id="hud-thr-fill" class="throttle-fill"></div>
           </div>
         </div>
+        <div class="fuel-wrap">
+          <div class="throttle-meta">
+            <span id="hud-fuel-label">FUEL</span>
+            <strong id="hud-fuel-pct" class="fuel-val">100%</strong>
+          </div>
+          <div class="throttle-track fuel-track">
+            <div id="hud-fuel-fill" class="fuel-fill"></div>
+          </div>
+        </div>
       </div>
 
       <!-- Center-Top: Warnings & Final Approach Checklist -->
@@ -91,7 +114,7 @@
         </div>
       </div>
 
-      <!-- Center: Reticle, Pitch Reference & Floating Popups -->
+      <!-- Center: Reticle -->
       <div id="hud-reticle" class="hud-reticle">
         <div class="reticle-wing reticle-left"></div>
         <div class="reticle-dot"></div>
@@ -116,8 +139,12 @@
         <canvas id="cockpit-canvas" width="960" height="230"></canvas>
       </div>
 
-      <!-- Bottom-Left: Score, Starlight & Course Progress Ribbon -->
+      <!-- Bottom-Left: Score, Perfect Combo Badge, Starlight & Course Ribbon -->
       <div class="hud-panel panel-score">
+        <div id="hud-combo-badge" class="combo-badge hidden">
+          <span class="combo-tag">PERFECT STREAK</span>
+          <span id="hud-combo-mult" class="combo-mult">×2</span>
+        </div>
         <div class="score-grid">
           <div class="score-block">
             <div class="panel-label">SCORE</div>
@@ -174,12 +201,13 @@
     <!-- Title Screen Overlay -->
     <div id="title-screen" class="overlay-screen title-screen">
       <div class="title-card">
-        <div class="title-eyebrow">DUSK ALPINE SORTIE · 4-MINUTE FLIGHT</div>
+        <div class="title-eyebrow">DUSK ALPINE SORTIE · 3 LEGS · 4-MINUTE FLIGHT</div>
         <h1 class="title-main">SUMMIT SKIES</h1>
         <div class="title-zh">缙 云 航 线</div>
         <p class="title-desc">
-          Launch from the valley airstrip, thread twelve glowing golden rings through a narrowing pine canyon,
-          gather starlight along the gorge, and touch down cleanly on the summit ridge before twilight fades.
+          Take off from the valley strip, carve through Valley Run, Storm Gorge, and Summit Approach,
+          chain PERFECT golden rings, ride rising thermal columns, gather starlight for fuel, and touch
+          down cleanly on the lit summit strip before dusk fades.
         </p>
 
         <button id="btn-start" class="cta-btn primary" type="button">
@@ -231,12 +259,12 @@
               <span id="vic-time" class="stat-v cyan">01:58</span>
             </div>
             <div class="stat-tile">
-              <span class="stat-k">RINGS CLEARED</span>
-              <span id="vic-rings" class="stat-v amber">12 / 12</span>
+              <span class="stat-k">RINGS · COMBO</span>
+              <span id="vic-rings" class="stat-v amber">12 / 12 · ×4</span>
             </div>
             <div class="stat-tile">
               <span class="stat-k">STARLIGHT</span>
-              <span id="vic-stars" class="stat-v cyan">24 / 32</span>
+              <span id="vic-stars" class="stat-v cyan">26 / 32</span>
             </div>
             <div class="stat-tile">
               <span class="stat-k">TOUCHDOWN</span>
@@ -244,7 +272,7 @@
             </div>
             <div class="stat-tile stat-wide">
               <span class="stat-k">TOTAL SCORE</span>
-              <span id="vic-score" class="stat-v score-big amber">11,450</span>
+              <span id="vic-score" class="stat-v score-big amber">14,850</span>
             </div>
           </div>
         </div>
